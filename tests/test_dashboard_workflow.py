@@ -808,7 +808,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261122s" in INDEX_SOURCE
+    assert "dashboard.css?v=20261129c" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -897,6 +897,38 @@ def test_checkboxes_lock_until_checks_finish_and_selection_is_persisted():
     assert "void runBackgroundChecks(gen, auto);" in APP_SOURCE
     assert APP_SOURCE.count("void runBackgroundChecks(gen, auto);") == 1
     assert "location.reload(" not in APP_SOURCE
+
+
+def test_sync_all_is_disabled_while_checks_are_running():
+    busy_start = APP_SOURCE.index("function setBusyUI()")
+    busy_end = APP_SOURCE.index("function renderedHistoryEntries", busy_start)
+    busy = APP_SOURCE[busy_start:busy_end]
+    assert "const busy = syncInFlight || operationLock;" in busy
+    assert "syncButton.disabled = true;" in busy
+    assert "syncAllButton.disabled = true;" in busy
+
+    selection_start = APP_SOURCE.index("function updateSelectionUI()")
+    selection_end = APP_SOURCE.index("function resetDashboardState", selection_start)
+    selection = APP_SOURCE[selection_start:selection_end]
+    assert "const checksRunning = previewInFlight || backgroundScanActive;" in selection
+    assert "const idle = !syncInFlight && !operationLock && !checksRunning && !sessionExpired;" in selection
+    assert "syncButton.disabled = !idle || selectedSyncable === 0;" in selection
+    assert "syncAllButton.disabled = !idle || syncable.length === 0;" in selection
+
+    assert ".hero-sync-button:hover:not(:disabled)" in CSS_SOURCE
+    assert ".hero-sync-button--all:hover:not(:disabled)" in CSS_SOURCE
+    sheen_start = CSS_SOURCE.index(".hero-sync-button:disabled::after")
+    sheen_end = CSS_SOURCE.index("\n}", sheen_start)
+    assert "animation: none;" in CSS_SOURCE[sheen_start:sheen_end]
+
+    guard_start = CSS_SOURCE.index(':root[data-theme-guard="on"] .hero-sync-button--all:disabled')
+    guard_end = CSS_SOURCE.index("\n    }", guard_start)
+    guard = CSS_SOURCE[guard_start:guard_end]
+    assert "box-shadow:" in guard
+    assert "!important" in guard
+    assert "background:" not in guard
+    assert "border-color:" not in guard
+    assert "color:" not in guard
 
 
 def test_check_401_cancels_batches_without_redirect_or_data_loss():
