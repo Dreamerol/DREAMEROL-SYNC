@@ -84,3 +84,37 @@ def test_remove_account_deletes_token_and_index(fake_keyring):
     assert AccountManager().remove_account("octocat") is True
     assert (SERVICE_NAME, "octocat") not in fake_keyring
     assert AccountManager().list_accounts() == ["other"]
+
+
+def test_add_account_closes_validation_client(monkeypatch, fake_keyring):
+    closed = []
+
+    class TrackingSession:
+        def close(self):
+            closed.append(True)
+
+    class TrackingClient(FakeClient):
+        def __init__(self, token):
+            super().__init__(token)
+            self.session = TrackingSession()
+
+    monkeypatch.setattr(accounts_module, "GitHubClient", TrackingClient)
+
+    AccountManager().add_account("test-token")
+
+    assert closed == [True]
+
+
+def test_get_client_raises_when_registered_token_is_missing(
+    monkeypatch, fake_keyring
+):
+    monkeypatch.setattr(accounts_module, "GitHubClient", FakeClient)
+    fake_keyring[(SERVICE_NAME, ACCOUNT_INDEX)] = json.dumps(["octocat"])
+
+    with pytest.raises(ValueError, match="No credentials"):
+        AccountManager().get_client("octocat")
+
+
+def test_remove_account_rejects_unknown_username(fake_keyring):
+    with pytest.raises(ValueError, match="not registered"):
+        AccountManager().remove_account("unknown")
