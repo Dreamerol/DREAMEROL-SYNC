@@ -499,15 +499,13 @@ class ForkSynchronizer:
             }]
 
         if dry_run:
-            return [
-                {
-                    "repository": repo.get("full_name", "unknown"),
-                    "status": "dry-run",
-                    "message": "Would synchronize fork with upstream.",
-                }
-                for repo in selected_forks
-                if isinstance(repo, dict)
-            ]
+            results = []
+            for repository in selected_forks:
+                try:
+                    results.append(self.preview_fork(repository))
+                except Exception as error:
+                    results.append(self._error_result(repository, error))
+            return results
 
         results = []
         for repository in selected_forks:

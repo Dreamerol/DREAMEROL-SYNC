@@ -62,6 +62,80 @@ def post_sync(client, payload, token="test-token"):
     )
 
 
+def test_missing_token_returns_401(client):
+    response = client.post("/api/sync", json={"dry_run": True})
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["detail"] == (
+        "Sign in through the Auth Broker or provide a GitHub token."
+    )
+
+
+@pytest.mark.parametrize(
+    "authorization", ["Token abc123", "Bearer", "Bearer   ", "abc123"]
+)
+def test_invalid_bearer_format_returns_401(client, authorization):
+    response = client.post(
+        "/api/sync",
+        json={"dry_run": True},
+        headers={"Authorization": authorization},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["detail"] == (
+        "Provide a GitHub token using the Bearer authorization scheme."
+    )
+
+
+def test_invalid_github_token_returns_401_and_closes_session(client, monkeypatch):
+    github = make_github_client()
+    github.get_authenticated_user.side_effect = github_http_error(401)
+    patch_github(monkeypatch, github)
+
+    response = post_sync(client, {"dry_run": True})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "The GitHub token is invalid."
+    github.session.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_status", "expected_detail"),
+    [
+        (403, 403, "The GitHub token does not have sufficient permissions."),
+        (429, 502, "Could not reach GitHub."),
+    ],
+)
+def test_github_authentication_errors_return_expected_status(
+    client, monkeypatch, status_code, expected_status, expected_detail
+):
+    github = make_github_client()
+    github.get_authenticated_user.side_effect = github_http_error(status_code)
+    patch_github(monkeypatch, github)
+
+    response = post_sync(client, {"dry_run": True})
+
+    assert response.status_code == expected_status
+    assert response.json()["detail"] == expected_detail
+    github.session.close.assert_called_once_with()
+
+
+def test_network_error_during_authentication_returns_502_and_closes_session(
+    client, monkeypatch
+):
+    github = make_github_client()
+    github.get_authenticated_user.side_effect = RequestException("network unavailable")
+    patch_github(monkeypatch, github)
+
+    response = post_sync(client, {"dry_run": True})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Could not reach GitHub."
+    github.session.close.assert_called_once_with()
+
+
 def test_live_sync_processes_only_selected_forks_that_are_behind(
     client, monkeypatch
 ):
@@ -252,6 +326,34 @@ def test_preview_result_exposes_ahead_by_for_counter_calculation(client, monkeyp
     result = response.json()["results"][0]
     assert result["ahead_by"] == 0
     assert result["behind_by"] == 2
+
+
+def test_preview_returns_results_without_syncing(client, monkeypatch):
+    github = make_github_client()
+    patch_github(monkeypatch, github)
+    synchronizer = Mock()
+    synchronizer.preview_all.return_value = [
+        {"repository": "demo/behind", "status": "behind", "behind_by": 2},
+        {"repository": "demo/current", "status": "up-to-date", "behind_by": 0},
+        {"repository": "demo/ahead", "status": "ahead", "behind_by": 0},
+        {"repository": "demo/diverged", "status": "diverged", "behind_by": 1},
+    ]
+    patch_synchronizer(monkeypatch, synchronizer)
+
+    response = post_sync(client, {"dry_run": True})
+
+    assert response.status_code == 200
+    assert response.json()["account"] == "demo-user"
+    assert response.json()["total"] == 4
+    assert [result["status"] for result in response.json()["results"]] == [
+        "behind",
+        "up-to-date",
+        "ahead",
+        "diverged",
+    ]
+    synchronizer.preview_all.assert_called_once_with()
+    synchronizer.sync_all.assert_not_called()
+    github.session.close.assert_called_once_with()
 
 
 def test_successful_sync_records_and_persists_last_sync(client, monkeypatch, tmp_path):
@@ -685,3 +787,55 @@ def test_list_mode_reports_discovery_http_status(client, monkeypatch, status_cod
     assert response.json()["detail"] == (
         f"Could not load forks from GitHub (HTTP {status_code})."
     )
+
+
+def test_live_sync_rejects_repository_not_returned_by_fresh_fork_lookup(
+    client, monkeypatch
+):
+    github = make_github_client()
+    patch_github(monkeypatch, github)
+    synchronizer = Mock()
+    synchronizer.get_forks.return_value = [make_fork("demo/available")]
+    patch_synchronizer(monkeypatch, synchronizer)
+
+    response = post_sync(
+        client,
+        {
+            "dry_run": False,
+            "confirmation": "SYNC",
+            "repositories": ["demo/available", "demo/no-longer-a-fork"],
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "A selected repository is no longer an available fork for this account. "
+        "Preview again."
+    )
+    synchronizer.preview_fork.assert_not_called()
+    synchronizer.sync_all.assert_not_called()
+    github.session.close.assert_called_once_with()
+
+
+def test_rate_limit_during_fork_lookup_returns_502_and_closes_session(
+    client, monkeypatch
+):
+    github = make_github_client()
+    patch_github(monkeypatch, github)
+    synchronizer = Mock()
+    synchronizer.get_forks.side_effect = github_http_error(403)
+    patch_synchronizer(monkeypatch, synchronizer)
+
+    response = post_sync(
+        client,
+        {
+            "dry_run": False,
+            "confirmation": "SYNC",
+            "repositories": ["demo/fork"],
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Could not load forks from GitHub (HTTP 403)."
+    synchronizer.sync_all.assert_not_called()
+    github.session.close.assert_called_once_with()
