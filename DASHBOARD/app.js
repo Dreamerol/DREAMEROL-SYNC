@@ -1133,8 +1133,14 @@ async function initDashboard({ force = false } = {}) {
         : "";
     const storedOperationId = storedOperation ? storedOperation.operationId : "";
     if (savedSnapshot && snapshotOperationId === storedOperationId) {
-        restoreDashboardSnapshot(savedSnapshot);
-        return;
+        const snapshotComplete = !Number.isFinite(savedSnapshot.checkedCount)
+            || !Number.isFinite(savedSnapshot.previewTotal)
+            || savedSnapshot.checkedCount >= savedSnapshot.previewTotal;
+        if (snapshotComplete) {
+            restoreDashboardSnapshot(savedSnapshot);
+            return;
+        }
+        clearDashboardSnapshot();
     }
     if (savedSnapshot) clearDashboardSnapshot();
     selected = loadSelection();
