@@ -510,3 +510,71 @@ def test_sync_action_group_confirmations_and_payload_contract():
         "historyLabels": True,
     }
 
+
+def test_sync_progress_visible_only_while_sync_in_flight():
+    out = run_node(
+        "import {getSyncProgressUiState} from './DASHBOARD/utils.js';"
+        "console.log(JSON.stringify(["
+        "getSyncProgressUiState({inFlight:true,active:true,total:12,processed:0}),"
+        "getSyncProgressUiState({inFlight:true,active:true,total:12,processed:5})"
+        "]));"
+    )
+    assert out[0]["visible"] is True and out[0]["active"] is True
+    assert out[0]["spinnerStopped"] is False
+    assert out[0]["processed"] == 0 and out[0]["total"] == 12
+    assert out[1]["visible"] is True and out[1]["processed"] == 5 and out[1]["total"] == 12
+
+
+def test_sync_progress_hidden_after_completion_even_with_total():
+    out = run_node(
+        "import {getSyncProgressUiState} from './DASHBOARD/utils.js';"
+        "console.log(JSON.stringify(["
+        "getSyncProgressUiState({inFlight:false,active:false,total:12,processed:12}),"
+        "getSyncProgressUiState({inFlight:false,active:false,total:11,processed:11})"
+        "]));"
+    )
+    assert out[0]["visible"] is False and out[0]["active"] is False
+    assert out[0]["spinnerStopped"] is True
+    assert out[0]["processed"] == 12 and out[0]["total"] == 12
+    assert out[1]["visible"] is False and out[1]["processed"] == 11 and out[1]["total"] == 11
+
+
+def test_restored_completed_result_not_shown_as_active_progress():
+    out = run_node(
+        "import {getSyncProgressUiState} from './DASHBOARD/utils.js';"
+        "console.log(JSON.stringify(["
+        "getSyncProgressUiState({inFlight:false,active:false,total:1,processed:1}),"
+        "getSyncProgressUiState({inFlight:false,active:false,total:12,processed:12})"
+        "]));"
+    )
+    assert out[0]["visible"] is False
+    assert out[0]["spinnerStopped"] is True
+    assert out[1]["visible"] is False
+    assert out[1]["spinnerStopped"] is True
+
+
+def test_sync_progress_visibility_ignores_positive_total_when_not_in_flight():
+    out = run_node(
+        "import {getSyncProgressUiState} from './DASHBOARD/utils.js';"
+        "console.log(JSON.stringify(getSyncProgressUiState({inFlight:false,active:true,total:38,processed:38})));"
+    )
+    assert out["visible"] is False
+    assert out["spinnerStopped"] is True
+
+
+def test_app_sync_panel_visibility_uses_inflight_state_not_total():
+    out = run_node(
+        "import {readFileSync} from 'node:fs';"
+        "const app = readFileSync('./DASHBOARD/app.js','utf8');"
+        "console.log(JSON.stringify({"
+        "usesInFlight: app.includes('getSyncProgressUiState({ inFlight: syncInFlight'),"
+        "hidesOnDone: app.includes('syncPanel.hidden = !ui.visible'),"
+        "noTotalCriterion: !app.includes('syncPanel.hidden = !(active || total > 0)'),"
+        "resetsOnRecovery: app.includes('try { renderSyncProgress({ total: 0, processed: 0, active: false, current: \"\" }); } catch {}')"
+        "}));"
+    )
+    assert out["usesInFlight"] is True
+    assert out["hidesOnDone"] is True
+    assert out["noTotalCriterion"] is True
+    assert out["resetsOnRecovery"] is True
+

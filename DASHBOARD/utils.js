@@ -338,6 +338,20 @@ export function getSyncProgressState({ total = 0, processed = 0, active = false 
     };
 }
 
+export function getSyncProgressUiState({ inFlight = false, active = false, total = 0, processed = 0 } = {}) {
+    const state = getSyncProgressState({ total, processed, active });
+    const visible = !!inFlight;
+    return {
+        visible,
+        active: visible,
+        spinnerStopped: !visible,
+        label: state.label,
+        processed: state.processed,
+        total: state.total,
+        percent: state.percent,
+    };
+}
+
 export function operationRepositoryRow(result, createdAt = null) {
     if (!isValidRepositoryResult(result)) return null;
     const status = typeof result.status === "string" && result.status.trim() ? result.status.trim() : "unknown";
