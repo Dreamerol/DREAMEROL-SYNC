@@ -26,7 +26,8 @@ import {
     getForkFlagErrors,
     getUpstreamLabel,
     summarizeSyncResults,
-} from "./utils.js?v=20261128a";
+    createSyncConfirmation,
+} from "./utils.js?v=20261208a";
 
 const WELCOME_URL = `${window.location.origin}/?switch=1`;
 const BATCH_CHECK_SIZE = 10;
@@ -58,6 +59,11 @@ const syncLabel = el("sync-progress-label");
 const syncCount = el("sync-progress-count");
 const syncSpinner = el("sync-spinner");
 const syncCurrent = el("sync-current-info");
+const syncConfirmModal = el("sync-confirm-modal");
+const syncConfirmBackdrop = el("sync-confirm-backdrop");
+const syncConfirmMessage = el("sync-confirm-message");
+const syncConfirmConfirm = el("sync-confirm-confirm");
+const syncConfirmCancel = el("sync-confirm-cancel");
 const statsEls = {
     total: el("stat-total"),
     upToDate: el("stat-up-to-date"),
@@ -1010,6 +1016,67 @@ async function retryCheck(name) {
     saveDashboardSnapshot();
 }
 
+function requestSyncConfirmation(message, returnFocusTo) {
+    const confirmation = createSyncConfirmation();
+    const { decision } = confirmation.open();
+    const focusReturnTarget = returnFocusTo || document.activeElement;
+    syncConfirmMessage.textContent = message;
+    syncConfirmModal.hidden = false;
+    syncConfirmConfirm.focus();
+
+    const trapTab = (event) => {
+        const focusable = [syncConfirmCancel, syncConfirmConfirm].filter((node) => node && !node.disabled);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey) {
+            if (active === first || !syncConfirmModal.contains(active)) {
+                event.preventDefault();
+                last.focus();
+            }
+        }
+        else if (active === last || !syncConfirmModal.contains(active)) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
+
+    const finish = (confirmed) => {
+        if (!(confirmed ? confirmation.confirm() : confirmation.cancel())) return;
+        syncConfirmModal.hidden = true;
+        syncConfirmConfirm.removeEventListener("click", onConfirm);
+        syncConfirmCancel.removeEventListener("click", onCancel);
+        syncConfirmBackdrop.removeEventListener("click", onCancel);
+        syncConfirmModal.removeEventListener("keydown", onKeydown);
+        if (focusReturnTarget && typeof focusReturnTarget.focus === "function" && document.contains(focusReturnTarget)) {
+            focusReturnTarget.focus();
+        }
+        else {
+            syncConfirmConfirm.blur();
+        }
+    };
+    const onConfirm = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKeydown = (event) => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false);
+            return;
+        }
+        if (event.key === "Tab") {
+            trapTab(event);
+        }
+    };
+
+    syncConfirmConfirm.addEventListener("click", onConfirm);
+    syncConfirmCancel.addEventListener("click", onCancel);
+    syncConfirmBackdrop.addEventListener("click", onCancel);
+    syncConfirmModal.addEventListener("keydown", onKeydown);
+
+    return { confirmation, decision };
+}
+
 async function runSync(mode) {
     if (syncInFlight || operationLock) return;
     const gen = sessionGeneration;
@@ -1048,7 +1115,10 @@ async function runSync(mode) {
             : `Synchronize ${repos.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.`;
         const excluded = failed.length ? `\nExcluded after safety check: ${failed.map((item) => `${item.name} (${item.message})`).join(", ")}` : "";
         const confirmMessage = `${baseConfirm}${excluded}\n\n${details}\n\nConfirm live GitHub Sync?`;
-        if (!window.confirm(confirmMessage)) return;
+        const trigger = mode === "all" ? syncAllButton : syncButton;
+        const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
+        const confirmed = await decision;
+        if (!confirmed) return;
         syncInFlight = true;
         setBusyUI();
         updateSelectionUI();
@@ -1059,7 +1129,9 @@ async function runSync(mode) {
             ? `SYNC ALL in progress: ${repos.length} eligible fork(s).`
             : `SYNC CHOSEN in progress: ${repos.length} selected fork(s).`, "loading");
         const countsBefore = computeDashboardCounts(repositories);
-        const data = await requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed.");
+        const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
+        if (!submission.submitted) return;
+        const data = submission.result;
         if (!isCurrent(gen)) return;
         if (lastOperation && data.operation_id && lastOperation.operationId === data.operation_id) return;
         const results = data.results || [];

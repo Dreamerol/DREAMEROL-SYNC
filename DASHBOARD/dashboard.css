@@ -629,6 +629,84 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
     .summary-grid strong, .sync-summary-grid strong { font-size: 21px; }
 }
 
+.confirm-modal[hidden] {
+    display: none;
+}
+.confirm-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+.confirm-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(3, 7, 18, 0.72);
+    backdrop-filter: blur(2px);
+}
+.confirm-modal__panel {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    padding: 22px 24px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(8, 12, 26, 0.98));
+    color: var(--text);
+    box-shadow: 0 24px 70px rgba(2, 6, 23, 0.6);
+}
+.confirm-modal__title {
+    margin: 0 0 10px;
+    font-size: 18px;
+    letter-spacing: 0.02em;
+}
+.confirm-modal__message {
+    margin: 0 0 18px;
+    white-space: pre-line;
+    line-height: 1.5;
+    color: #c3cee3;
+    word-break: break-word;
+}
+.confirm-modal__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+.confirm-modal__button {
+    padding: 10px 18px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.confirm-modal__button:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.9);
+    outline-offset: 3px;
+}
+.confirm-modal__button--cancel {
+    border-color: var(--border);
+    background: transparent;
+    color: var(--text);
+}
+.confirm-modal__button--confirm {
+    border-color: rgba(255, 185, 225, 0.92);
+    background: #c93bff;
+    color: #ffffff;
+    box-shadow: 0 6px 0 #4a0286, 0 10px 22px rgba(112, 12, 204, 0.4);
+}
+.confirm-modal__button--confirm:hover {
+    filter: brightness(1.08) saturate(1.1);
+}
+@media (max-width: 520px) {
+    .confirm-modal__actions { flex-direction: column; }
+    .confirm-modal__button { width: 100%; }
+}
+
 @layer dreamerol-guard {
     :root[data-theme-guard="on"] {
         color-scheme: dark !important;
