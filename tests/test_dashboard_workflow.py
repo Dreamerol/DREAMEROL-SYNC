@@ -416,7 +416,9 @@ def test_live_sync_requires_final_check_and_explicit_confirmation():
     assert "const preflight = await preflightSelected(requested);" in APP_SOURCE
     assert "const repos = preflight.filter((item) => item.ok).map((item) => item.name);" in APP_SOURCE
     assert "Excluded after safety check" in APP_SOURCE
-    assert "if (!window.confirm(confirmMessage)) return;" in APP_SOURCE
+    assert "const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);" in APP_SOURCE
+    assert "const confirmed = await decision;" in APP_SOURCE
+    assert "if (!confirmed) return;" in APP_SOURCE
     assert 'confirmation: "SYNC"' in APP_SOURCE
     assert "repositories: repos" in APP_SOURCE
 
@@ -572,8 +574,8 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261128a" in html
-    assert 'from "./utils.js?v=20261128a";' in APP_SOURCE
+    assert "/dashboard/static/app.js?v=20261208a" in html
+    assert 'from "./utils.js?v=20261208a";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
 
@@ -635,7 +637,7 @@ def test_history_uses_backend_operation_timestamps():
     assert "formatHistoryTimestamp(r.timestamp)" in APP_SOURCE
     assert "authoritativeOperations = data.operations.filter" in APP_SOURCE
     assert "await restoreAuthoritativeOperation(gen);" in APP_SOURCE
-    assert 'from "./utils.js?v=20261128a";' in APP_SOURCE
+    assert 'from "./utils.js?v=20261208a";' in APP_SOURCE
 
 
 def test_history_section_shows_only_latest_authoritative_operation():
@@ -650,7 +652,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261128a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261208a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -763,7 +765,7 @@ def test_preflight_failure_excludes_only_that_repository():
     assert "const repos = preflight.filter((item) => item.ok).map((item) => item.name);" in APP_SOURCE
     assert "Excluded after safety check" in APP_SOURCE
     assert "if (repos.length === 0) {" in APP_SOURCE
-    assert "if (!window.confirm(confirmMessage)) return;" in APP_SOURCE
+    assert "const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);" in APP_SOURCE
 
 
 def test_theme_guard_strips_only_external_theme_blocks():
@@ -808,7 +810,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261129c" in INDEX_SOURCE
+    assert "dashboard.css?v=20261208a" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -959,7 +961,8 @@ def test_sync_requires_preflight_and_has_no_parallel_operations():
     assert "const failed = preflight.filter((item) => !item.ok);" in APP_SOURCE
     assert "const repos = preflight.filter((item) => item.ok).map((item) => item.name);" in APP_SOURCE
     assert "if (repos.length === 0) {" in APP_SOURCE
-    assert "if (!window.confirm(confirmMessage)) return;" in APP_SOURCE
+    assert "const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);" in APP_SOURCE
+    assert "const confirmed = await decision;" in APP_SOURCE
     assert 'JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos })' in APP_SOURCE
     assert APP_SOURCE.count("if (syncInFlight || operationLock) return;") >= 3
 
@@ -973,3 +976,96 @@ def test_no_client_side_redirect_to_broker_healthz():
     ]
     for path in client_files:
         assert "healthz" not in path.read_text(encoding="utf-8").lower()
+
+
+def test_sync_confirmation_modal_allows_single_live_submission():
+    out = run_node(
+        """
+        import {createSyncConfirmation} from './DASHBOARD/utils.js';
+
+        async function runCancelled() {
+            const confirmation = createSyncConfirmation();
+            const { decision } = confirmation.open();
+            let sends = 0;
+            const flow = (async () => {
+                if (!(await decision)) return { sent: false };
+                return confirmation.submit(async () => { sends += 1; return { ok: true }; });
+            })();
+            confirmation.cancel();
+            const outcome = await flow;
+            return { sends, sent: outcome.sent, phase: confirmation.phase };
+        }
+
+        async function runConfirmed() {
+            const confirmation = createSyncConfirmation();
+            const { decision } = confirmation.open();
+            let sends = 0;
+            const send = async () => { sends += 1; return { ok: true }; };
+            const flow = (async () => {
+                if (!(await decision)) return { sent: false };
+                return confirmation.submit(send);
+            })();
+            const first = confirmation.confirm();
+            const second = confirmation.confirm();
+            const outcome = await flow;
+            const repeat = await confirmation.submit(send);
+            return {
+                sends,
+                first,
+                second,
+                submitted: outcome.submitted,
+                repeatSubmitted: repeat.submitted,
+                phase: confirmation.phase,
+            };
+        }
+
+        const cancelled = await runCancelled();
+        const confirmed = await runConfirmed();
+        console.log(JSON.stringify({ cancelled, confirmed }));
+        """
+    )
+    assert out["cancelled"] == {"sends": 0, "sent": False, "phase": "cancelled"}
+    assert out["confirmed"] == {
+        "sends": 1,
+        "first": True,
+        "second": False,
+        "submitted": True,
+        "repeatSubmitted": False,
+        "phase": "confirmed",
+    }
+
+
+def test_live_sync_preflight_precedes_confirmation_and_modal_is_wired():
+    preflight_at = APP_SOURCE.index("const preflight = await preflightSelected(requested);")
+    confirm_at = APP_SOURCE.index("requestSyncConfirmation(confirmMessage, trigger)")
+    cancel_guard_at = APP_SOURCE.index("if (!confirmed) return;")
+    post_at = APP_SOURCE.index("dry_run: false")
+    assert preflight_at < confirm_at < cancel_guard_at < post_at
+    assert "window.confirm(confirmMessage)" not in APP_SOURCE
+    assert 'confirmation.submit(() => requestJson("/api/sync"' in APP_SOURCE
+    for marker in (
+        'id="sync-confirm-modal"',
+        'id="sync-confirm-confirm"',
+        'id="sync-confirm-cancel"',
+        'id="sync-confirm-message"',
+    ):
+        assert marker in INDEX_SOURCE
+    assert ".confirm-modal__panel" in CSS_SOURCE
+    assert ".confirm-modal__message" in CSS_SOURCE
+
+
+def test_sync_confirmation_modal_is_keyboard_accessible_and_returns_focus():
+    assert 'role="dialog"' in INDEX_SOURCE
+    assert 'aria-modal="true"' in INDEX_SOURCE
+    assert 'aria-labelledby="sync-confirm-title"' in INDEX_SOURCE
+    assert 'aria-describedby="sync-confirm-message"' in INDEX_SOURCE
+    assert 'aria-hidden="true"' in INDEX_SOURCE
+    assert "syncConfirmConfirm.focus();" in APP_SOURCE
+    assert 'const trigger = mode === "all" ? syncAllButton : syncButton;' in APP_SOURCE
+    assert "requestSyncConfirmation(confirmMessage, trigger)" in APP_SOURCE
+    assert "focusReturnTarget.focus();" in APP_SOURCE
+    assert 'if (event.key === "Escape") {' in APP_SOURCE
+    assert 'if (event.key === "Tab") {' in APP_SOURCE
+    assert "trapTab(event);" in APP_SOURCE
+    assert "syncConfirmModal.contains(active)" in APP_SOURCE
+    assert 'if (event.key === "Enter")' not in APP_SOURCE

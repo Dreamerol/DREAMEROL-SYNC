@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#07090d">
     <title>DREAMEROL SYNC - Dashboard</title>
-    <link rel="stylesheet" href="/dashboard/static/dashboard.css?v=20261129c">
+    <link rel="stylesheet" href="/dashboard/static/dashboard.css?v=20261208a">
     <script type="module" src="/dashboard/static/theme_guard.js?v=20261121a"></script>
 </head>
 <body>
@@ -138,6 +138,17 @@
             <ul id="sync-history" class="compact-list activity-dropdown-result"></ul>
         </details>
     </main>
-    <script type="module" src="/dashboard/static/app.js?v=20261128a"></script>
+    <div id="sync-confirm-modal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="sync-confirm-title" aria-describedby="sync-confirm-message" hidden>
+        <div id="sync-confirm-backdrop" class="confirm-modal__backdrop" aria-hidden="true"></div>
+        <div class="confirm-modal__panel" role="document">
+            <h2 id="sync-confirm-title" class="confirm-modal__title">Confirm Live GitHub Sync</h2>
+            <p id="sync-confirm-message" class="confirm-modal__message"></p>
+            <div class="confirm-modal__actions">
+                <button type="button" id="sync-confirm-cancel" class="confirm-modal__button confirm-modal__button--cancel">Cancel</button>
+                <button type="button" id="sync-confirm-confirm" class="confirm-modal__button confirm-modal__button--confirm">Confirm Live Sync</button>
+            </div>
+        </div>
+    </div>
+    <script type="module" src="/dashboard/static/app.js?v=20261208a"></script>
 </body>
 </html>

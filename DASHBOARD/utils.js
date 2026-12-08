@@ -478,3 +478,51 @@ export function dedupeRepositoriesByName(repos = []) {
     }
     return unique;
 }
+
+export function createSyncConfirmation() {
+    let phase = "idle";
+    let resolver = null;
+    let submitted = false;
+    let result = null;
+
+    function settle(confirmed) {
+        if (phase !== "awaiting") return false;
+        phase = confirmed ? "confirmed" : "cancelled";
+        const resolve = resolver;
+        resolver = null;
+        if (resolve) resolve(!!confirmed);
+        return true;
+    }
+
+    return {
+        get phase() {
+            return phase;
+        },
+        get submitted() {
+            return submitted;
+        },
+        get result() {
+            return result;
+        },
+        open() {
+            if (phase !== "idle") return { opened: false, decision: Promise.resolve(false) };
+            phase = "awaiting";
+            const decision = new Promise((resolve) => {
+                resolver = resolve;
+            });
+            return { opened: true, decision };
+        },
+        confirm() {
+            return settle(true);
+        },
+        cancel() {
+            return settle(false);
+        },
+        async submit(send) {
+            if (phase !== "confirmed" || submitted) return { submitted: false, result: null };
+            submitted = true;
+            result = await send();
+            return { submitted: true, result };
+        },
+    };
+}
