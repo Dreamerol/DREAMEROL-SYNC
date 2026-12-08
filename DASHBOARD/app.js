@@ -16,6 +16,7 @@ import {
     finalizePreviewCounters,
     getPreviewProgressState,
     getSyncProgressState,
+    getSyncProgressUiState,
     dedupeRepositoriesByName,
     mergePreviewResult,
     mergePreviewError,
@@ -376,9 +377,13 @@ function invalidatePendingOperations() {
     backgroundScanActive = false;
     listError = "";
     syncInFlight = false;
+    operationLock = false;
     checkingSet = new Set();
     if (typeof renderPreviewProgress === "function") {
         try { renderPreviewProgress(false); } catch {}
+    }
+    if (typeof renderSyncProgress === "function") {
+        try { renderSyncProgress({ total: 0, processed: 0, active: false, current: "" }); } catch {}
     }
 }
 
@@ -438,15 +443,15 @@ function finalizePreviewUi(gen) {
 }
 
 function renderSyncProgress({ total = 0, processed = 0, active = false, current = "" } = {}) {
-    const state = getSyncProgressState({ total, processed, active });
+    const ui = getSyncProgressUiState({ inFlight: syncInFlight, active, total, processed });
     if (syncPanel) {
-        syncPanel.hidden = !(active || total > 0);
-        syncPanel.classList.toggle("is-active", !!active);
+        syncPanel.hidden = !ui.visible;
+        syncPanel.classList.toggle("is-active", ui.visible);
     }
-    if (syncSpinner) syncSpinner.classList.toggle("is-stopped", !active);
-    if (syncLabel) syncLabel.textContent = state.label;
-    if (syncCount) syncCount.textContent = `${state.processed} / ${state.total}`;
-    if (syncCurrent) syncCurrent.textContent = current || (active ? "Processing selected repositories..." : (total > 0 ? "Sync processing completed." : ""));
+    if (syncSpinner) syncSpinner.classList.toggle("is-stopped", ui.spinnerStopped);
+    if (syncLabel) syncLabel.textContent = ui.label;
+    if (syncCount) syncCount.textContent = `${ui.processed} / ${ui.total}`;
+    if (syncCurrent) syncCurrent.textContent = current || (ui.visible ? "Processing selected repositories..." : (ui.total > 0 ? "Sync processing completed." : ""));
 }
 
 function setBusyUI() {
@@ -1083,6 +1088,7 @@ async function runSync(mode) {
             setBusyUI();
             updateSelectionUI();
             saveDashboardSnapshot();
+            renderSyncProgress({ total: 0, processed: 0, active: false, current: "" });
         }
     }
 }
