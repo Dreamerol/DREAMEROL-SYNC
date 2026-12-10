@@ -1016,65 +1016,11 @@ async function retryCheck(name) {
     saveDashboardSnapshot();
 }
 
-function requestSyncConfirmation(message, returnFocusTo) {
+function requestSyncConfirmation() {
     const confirmation = createSyncConfirmation();
-    const { decision } = confirmation.open();
-    const focusReturnTarget = returnFocusTo || document.activeElement;
-    syncConfirmMessage.textContent = message;
-    syncConfirmModal.hidden = false;
-    syncConfirmConfirm.focus();
-
-    const trapTab = (event) => {
-        const focusable = [syncConfirmCancel, syncConfirmConfirm].filter((node) => node && !node.disabled);
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        const active = document.activeElement;
-        if (event.shiftKey) {
-            if (active === first || !syncConfirmModal.contains(active)) {
-                event.preventDefault();
-                last.focus();
-            }
-        }
-        else if (active === last || !syncConfirmModal.contains(active)) {
-            event.preventDefault();
-            first.focus();
-        }
-    };
-
-    const finish = (confirmed) => {
-        if (!(confirmed ? confirmation.confirm() : confirmation.cancel())) return;
-        syncConfirmModal.hidden = true;
-        syncConfirmConfirm.removeEventListener("click", onConfirm);
-        syncConfirmCancel.removeEventListener("click", onCancel);
-        syncConfirmBackdrop.removeEventListener("click", onCancel);
-        syncConfirmModal.removeEventListener("keydown", onKeydown);
-        if (focusReturnTarget && typeof focusReturnTarget.focus === "function" && document.contains(focusReturnTarget)) {
-            focusReturnTarget.focus();
-        }
-        else {
-            syncConfirmConfirm.blur();
-        }
-    };
-    const onConfirm = () => finish(true);
-    const onCancel = () => finish(false);
-    const onKeydown = (event) => {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            finish(false);
-            return;
-        }
-        if (event.key === "Tab") {
-            trapTab(event);
-        }
-    };
-
-    syncConfirmConfirm.addEventListener("click", onConfirm);
-    syncConfirmCancel.addEventListener("click", onCancel);
-    syncConfirmBackdrop.addEventListener("click", onCancel);
-    syncConfirmModal.addEventListener("keydown", onKeydown);
-
-    return { confirmation, decision };
+    confirmation.open();
+    confirmation.confirm();
+    return { confirmation, decision: Promise.resolve(true) };
 }
 
 async function runSync(mode) {

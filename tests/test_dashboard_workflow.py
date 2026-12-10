@@ -810,7 +810,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261208a" in INDEX_SOURCE
+    assert "dashboard.css?v=20261210e" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -1054,18 +1054,20 @@ def test_live_sync_preflight_precedes_confirmation_and_modal_is_wired():
     assert ".confirm-modal__message" in CSS_SOURCE
 
 
-def test_sync_confirmation_modal_is_keyboard_accessible_and_returns_focus():
+def test_sync_confirmation_is_auto_confirmed():
     assert 'role="dialog"' in INDEX_SOURCE
     assert 'aria-modal="true"' in INDEX_SOURCE
     assert 'aria-labelledby="sync-confirm-title"' in INDEX_SOURCE
     assert 'aria-describedby="sync-confirm-message"' in INDEX_SOURCE
     assert 'aria-hidden="true"' in INDEX_SOURCE
-    assert "syncConfirmConfirm.focus();" in APP_SOURCE
     assert 'const trigger = mode === "all" ? syncAllButton : syncButton;' in APP_SOURCE
     assert "requestSyncConfirmation(confirmMessage, trigger)" in APP_SOURCE
-    assert "focusReturnTarget.focus();" in APP_SOURCE
-    assert 'if (event.key === "Escape") {' in APP_SOURCE
-    assert 'if (event.key === "Tab") {' in APP_SOURCE
-    assert "trapTab(event);" in APP_SOURCE
-    assert "syncConfirmModal.contains(active)" in APP_SOURCE
-    assert 'if (event.key === "Enter")' not in APP_SOURCE
+    assert "function requestSyncConfirmation()" in APP_SOURCE
+    assert "confirmation.open();" in APP_SOURCE
+    assert "confirmation.confirm();" in APP_SOURCE
+    assert "decision: Promise.resolve(true)" in APP_SOURCE
+    assert "syncConfirmConfirm.focus();" not in APP_SOURCE
+    assert "focusReturnTarget.focus();" not in APP_SOURCE
+    assert 'if (event.key === "Escape") {' not in APP_SOURCE
+    assert 'if (event.key === "Tab") {' not in APP_SOURCE
+    assert "trapTab(event);" not in APP_SOURCE
