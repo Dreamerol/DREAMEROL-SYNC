@@ -484,8 +484,8 @@ def test_sync_action_group_confirmations_and_payload_contract():
         import {readFileSync} from 'node:fs';
         const app = readFileSync('./DASHBOARD/app.js','utf8');
         console.log(JSON.stringify({
-            chosenConfirm: app.includes('Synchronize ${repos.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.'),
-            allConfirm: app.includes('Synchronize ALL ${repos.length} eligible READY TO SYNC fork(s)? This affects all eligible repositories. Only READY TO SYNC forks can be auto-synced.'),
+            chosenConfirm: app.includes('Synchronize ${requested.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.'),
+            allConfirm: app.includes('Synchronize ALL ${requested.length} eligible READY TO SYNC fork(s)? This affects all eligible repositories. Only READY TO SYNC forks can be auto-synced.'),
             payload: app.includes('JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos })'),
             chosenHandler: app.includes('runSync("chosen")'),
             allHandler: app.includes('runSync("all")'),
