@@ -1016,11 +1016,68 @@ async function retryCheck(name) {
     saveDashboardSnapshot();
 }
 
-function requestSyncConfirmation() {
+let confirmFocusRestore = null;
+
+function closeSyncConfirmModal() {
+    if (syncConfirmModal) {
+        syncConfirmModal.hidden = true;
+    }
+    if (confirmFocusRestore && typeof confirmFocusRestore.focus === "function") {
+        confirmFocusRestore.focus();
+    }
+    confirmFocusRestore = null;
+}
+
+function requestSyncConfirmation(message, trigger) {
     const confirmation = createSyncConfirmation();
-    confirmation.open();
-    confirmation.confirm();
-    return { confirmation, decision: Promise.resolve(true) };
+    const { opened, decision } = confirmation.open();
+    if (!opened) {
+        return { confirmation, decision: Promise.resolve(false) };
+    }
+    if (!syncConfirmModal || !syncConfirmMessage || !syncConfirmConfirm || !syncConfirmCancel) {
+        confirmation.cancel();
+        return { confirmation, decision };
+    }
+
+    confirmFocusRestore = trigger instanceof HTMLElement
+        ? trigger
+        : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    syncConfirmMessage.textContent = message || "";
+
+    const onConfirm = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKeydown = (event) => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false);
+        }
+    };
+    function finish(confirmed) {
+        syncConfirmConfirm.removeEventListener("click", onConfirm);
+        syncConfirmCancel.removeEventListener("click", onCancel);
+        if (syncConfirmBackdrop) {
+            syncConfirmBackdrop.removeEventListener("click", onCancel);
+        }
+        document.removeEventListener("keydown", onKeydown, true);
+        if (confirmed) {
+            confirmation.confirm();
+        } else {
+            confirmation.cancel();
+        }
+        closeSyncConfirmModal();
+    }
+
+    syncConfirmConfirm.addEventListener("click", onConfirm);
+    syncConfirmCancel.addEventListener("click", onCancel);
+    if (syncConfirmBackdrop) {
+        syncConfirmBackdrop.addEventListener("click", onCancel);
+    }
+    document.addEventListener("keydown", onKeydown, true);
+
+    syncConfirmModal.hidden = false;
+    syncConfirmConfirm.focus();
+
+    return { confirmation, decision };
 }
 
 async function runSync(mode) {
@@ -1042,6 +1099,13 @@ async function runSync(mode) {
                 : "Select at least one READY TO SYNC fork. UNSYNCABLE forks cannot be auto-synced.", "warning");
             return;
         }
+        const trigger = mode === "all" ? syncAllButton : syncButton;
+        const confirmMessage = (mode === "all"
+            ? `Synchronize ALL ${requested.length} eligible READY TO SYNC fork(s)? This affects all eligible repositories. Only READY TO SYNC forks can be auto-synced.`
+            : `Synchronize ${requested.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.`) + "\n\nConfirm live GitHub Sync?";
+        const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
+        const confirmed = await decision;
+        if (!confirmed) return;
         const preflight = await preflightSelected(requested);
         if (!isCurrent(gen)) return;
         const failed = preflight.filter((item) => !item.ok);
@@ -1050,30 +1114,18 @@ async function runSync(mode) {
             setStatus(`No selected repository passed the final safety check. ${failed.map((item) => `${item.name}: ${item.message}`).join("; ")}`, "error");
             return;
         }
-        const details = repos.map((name) => {
-            const repo = repositories.find((r) => r.repository === name);
-            const upstream = repo ? getUpstreamLabel(repo) : "";
-            const message = repo && repo.message ? repo.message : "Safety check passed.";
-            return `${name}: ${message}${upstream ? ` (upstream: ${upstream})` : ""}`;
-        }).join("\n");
-        const baseConfirm = mode === "all"
-            ? `Synchronize ALL ${repos.length} eligible READY TO SYNC fork(s)? This affects all eligible repositories. Only READY TO SYNC forks can be auto-synced.`
-            : `Synchronize ${repos.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.`;
-        const excluded = failed.length ? `\nExcluded after safety check: ${failed.map((item) => `${item.name} (${item.message})`).join(", ")}` : "";
-        const confirmMessage = `${baseConfirm}${excluded}\n\n${details}\n\nConfirm live GitHub Sync?`;
-        const trigger = mode === "all" ? syncAllButton : syncButton;
-        const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
-        const confirmed = await decision;
-        if (!confirmed) return;
+        const excludedNote = failed.length > 0
+            ? ` Excluded after safety check: ${failed.map((item) => item.name).join(", ")}.`
+            : "";
         syncInFlight = true;
         setBusyUI();
         updateSelectionUI();
         renderSyncProgress({ total: repos.length, processed: 0, active: true, current: mode === "all"
             ? `Processing all eligible forks (0 of ${repos.length})...`
             : `Processing selected forks (0 of ${repos.length})...` });
-        setStatus(mode === "all"
+        setStatus((mode === "all"
             ? `SYNC ALL in progress: ${repos.length} eligible fork(s).`
-            : `SYNC CHOSEN in progress: ${repos.length} selected fork(s).`, "loading");
+            : `SYNC CHOSEN in progress: ${repos.length} selected fork(s).`) + excludedNote, "loading");
         const countsBefore = computeDashboardCounts(repositories);
         const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
         if (!submission.submitted) return;

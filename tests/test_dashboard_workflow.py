@@ -574,7 +574,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261208a" in html
+    assert "/dashboard/static/app.js?v=20261212a" in html
     assert 'from "./utils.js?v=20261208a";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -652,7 +652,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261208a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261212a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -810,7 +810,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261210e" in INDEX_SOURCE
+    assert "dashboard.css?v=20261212b" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -1035,12 +1035,12 @@ def test_sync_confirmation_modal_allows_single_live_submission():
     }
 
 
-def test_live_sync_preflight_precedes_confirmation_and_modal_is_wired():
-    preflight_at = APP_SOURCE.index("const preflight = await preflightSelected(requested);")
+def test_live_sync_confirmation_precedes_preflight_and_modal_is_wired():
     confirm_at = APP_SOURCE.index("requestSyncConfirmation(confirmMessage, trigger)")
     cancel_guard_at = APP_SOURCE.index("if (!confirmed) return;")
+    preflight_at = APP_SOURCE.index("const preflight = await preflightSelected(requested);")
     post_at = APP_SOURCE.index("dry_run: false")
-    assert preflight_at < confirm_at < cancel_guard_at < post_at
+    assert confirm_at < cancel_guard_at < preflight_at < post_at
     assert "window.confirm(confirmMessage)" not in APP_SOURCE
     assert 'confirmation.submit(() => requestJson("/api/sync"' in APP_SOURCE
     for marker in (
@@ -1054,7 +1054,7 @@ def test_live_sync_preflight_precedes_confirmation_and_modal_is_wired():
     assert ".confirm-modal__message" in CSS_SOURCE
 
 
-def test_sync_confirmation_is_auto_confirmed():
+def test_sync_confirmation_is_manual_and_accessible():
     assert 'role="dialog"' in INDEX_SOURCE
     assert 'aria-modal="true"' in INDEX_SOURCE
     assert 'aria-labelledby="sync-confirm-title"' in INDEX_SOURCE
@@ -1062,12 +1062,13 @@ def test_sync_confirmation_is_auto_confirmed():
     assert 'aria-hidden="true"' in INDEX_SOURCE
     assert 'const trigger = mode === "all" ? syncAllButton : syncButton;' in APP_SOURCE
     assert "requestSyncConfirmation(confirmMessage, trigger)" in APP_SOURCE
-    assert "function requestSyncConfirmation()" in APP_SOURCE
+    assert "function requestSyncConfirmation(message, trigger)" in APP_SOURCE
     assert "confirmation.open();" in APP_SOURCE
+    assert "syncConfirmModal.hidden = false;" in APP_SOURCE
+    assert "syncConfirmConfirm.focus();" in APP_SOURCE
+    assert "syncConfirmConfirm.addEventListener(\"click\", onConfirm);" in APP_SOURCE
+    assert "syncConfirmCancel.addEventListener(\"click\", onCancel);" in APP_SOURCE
     assert "confirmation.confirm();" in APP_SOURCE
-    assert "decision: Promise.resolve(true)" in APP_SOURCE
-    assert "syncConfirmConfirm.focus();" not in APP_SOURCE
-    assert "focusReturnTarget.focus();" not in APP_SOURCE
-    assert 'if (event.key === "Escape") {' not in APP_SOURCE
-    assert 'if (event.key === "Tab") {' not in APP_SOURCE
-    assert "trapTab(event);" not in APP_SOURCE
+    assert "decision: Promise.resolve(true)" not in APP_SOURCE
+    assert "confirmFocusRestore.focus();" in APP_SOURCE
+    assert 'if (event.key === "Escape") {' in APP_SOURCE
