@@ -27,7 +27,7 @@ import {
     getUpstreamLabel,
     summarizeSyncResults,
     createSyncConfirmation,
-} from "./utils.js?v=20261208a";
+} from "./utils.js?v=20261216b";
 
 const WELCOME_URL = `${window.location.origin}/?switch=1`;
 const BATCH_CHECK_SIZE = 10;
@@ -938,6 +938,7 @@ async function runBackgroundChecks(gen, auto = false) {
         }
 
         if (!isCurrent(gen)) return;
+        if (syncInFlight || operationLock) return;
         const counts = computeDashboardCounts(repositories);
         const unverified = counts.pending + counts.check_errors;
         const dataErrors = counts.invalid_fork_flags + counts.invalid_repositories + counts.duplicates + forkFlagErrors.length;
@@ -959,17 +960,78 @@ async function runBackgroundChecks(gen, auto = false) {
             summary: `${checkingIncomplete ? "Check incomplete" : (auto ? "Automatic check" : "Check")}: ${checkedCount}/${previewTotal} complete, ${counts.total} forks, ${countSummary}${dataErrors > 0 ? `, ${dataErrors} data error(s)` : ""}`,
         });
     } finally {
-        finalizePreviewUi(gen);
+        if (syncInFlight || operationLock) {
+            if (isCurrent(gen)) {
+                backgroundScanActive = false;
+                checkingSet = new Set();
+            }
+        } else {
+            finalizePreviewUi(gen);
+        }
     }
 }
 
-async function preflightSelected(names) {
+async function preflightSelected(names, onProgress) {
     const gen = sessionGeneration;
-    const outcomes = await Promise.all((names || []).map(async (name) => {
-        if (repositories.findIndex((r) => r.repository === name) < 0) return { name, ok: false, message: "Repository is not available." };
+    const requested = Array.isArray(names) ? names.filter((name) => typeof name === "string" && name) : [];
+    const total = requested.length;
+    const outcomesByName = new Map();
+    let completed = 0;
+
+    const reportProgress = (currentName) => {
+        if (typeof onProgress === "function") {
+            onProgress({ completed, total, current: currentName || "" });
+        }
+    };
+
+    const classifyPreflightError = (e, fallbackMessage) => {
+        const message = requestErrorMessage(e, fallbackMessage || "Check failed.");
+        const timeout = e && (e.kind === "timeout" || e.name === "AbortError");
+        const staleSelection = e && e.status === 400 && /no longer an available fork|preview again/i.test(message);
+        if (staleSelection) {
+            return { kind: "stale", message: `Safety rejection (stale selection): ${message}` };
+        }
+        if (timeout) {
+            return { kind: "timeout", message: `Network/timeout error: ${message}` };
+        }
+        return { kind: "network", message: `GitHub API/network error: ${message}` };
+    };
+
+    const markError = (name, message, kind) => {
+        const writeIndex = repositories.findIndex((r) => r.repository === name);
+        if (writeIndex < 0) {
+            outcomesByName.set(name, { name, ok: false, message: message || "Repository is not available.", kind: kind || "error" });
+            return;
+        }
+        const safeMessage = message || "Check failed.";
+        repositories[writeIndex] = mergePreviewError(repositories[writeIndex], safeMessage, name);
+        repositories[writeIndex].check_status = kind === "timeout" ? "timeout" : "error";
+        outcomesByName.set(name, { name, ok: false, message: safeMessage, kind: kind || "error" });
+    };
+
+    reportProgress("");
+
+    const toCheck = [];
+    for (const name of requested) {
+        if (repositories.findIndex((r) => r.repository === name) < 0) {
+            outcomesByName.set(name, { name, ok: false, message: "Repository is not available." });
+            completed += 1;
+            reportProgress(name);
+        } else if (operationLockedNames.has(name)) {
+            outcomesByName.set(name, { name, ok: false, message: "Locked by a completed operation." });
+            completed += 1;
+            reportProgress(name);
+        } else {
+            toCheck.push(name);
+        }
+    }
+
+    const runOne = async (name) => {
+        if (!isCurrent(gen)) return { name, ok: false, message: "Session changed." };
+        const writeIndex = repositories.findIndex((r) => r.repository === name);
+        if (writeIndex < 0) return { name, ok: false, message: "Repository is not available." };
         const controller = new AbortController();
-        let timedOut = false;
-        const timeoutId = setTimeout(() => { timedOut = true; controller.abort(); }, PREFLIGHT_TIMEOUT_MS);
+        const timeoutId = setTimeout(() => { controller.abort(); }, PREFLIGHT_TIMEOUT_MS);
         try {
             const data = await requestJson(
                 "/api/sync",
@@ -977,33 +1039,113 @@ async function preflightSelected(names) {
                 "Check failed.",
             );
             if (!isCurrent(gen)) return { name, ok: false, message: "Session changed." };
-            if (operationLockedNames.has(name)) return { name, ok: false, message: "Locked by a completed operation." };
-            const writeIndex = repositories.findIndex((r) => r.repository === name);
-            if (writeIndex < 0) return { name, ok: false, message: "Repository is not available." };
+            const indexNow = repositories.findIndex((r) => r.repository === name);
+            if (indexNow < 0) return { name, ok: false, message: "Repository is not available." };
             const res = (data.results && data.results[0]) ? data.results[0] : null;
-            repositories[writeIndex] = mergePreviewResult(repositories[writeIndex], res, name);
-            repositories[writeIndex].check_status = "ok";
+            repositories[indexNow] = mergePreviewResult(repositories[indexNow], res, name);
+            const isError = repositories[indexNow].status === "error";
+            repositories[indexNow].check_status = isError ? "error" : "ok";
             return {
                 name,
-                ok: isSyncConfirmedRepository(repositories[writeIndex]),
-                message: repositories[writeIndex].message || "Safety check passed.",
+                ok: !isError && isSyncConfirmedRepository(repositories[indexNow]),
+                message: repositories[indexNow].message || (isError ? "Check failed." : "Safety check passed."),
             };
         } catch (e) {
             if (!isCurrent(gen)) return { name, ok: false, message: "Session changed." };
-            const writeIndex = repositories.findIndex((r) => r.repository === name);
-            if (writeIndex < 0) return { name, ok: false, message: "Repository is not available." };
-            const message = requestErrorMessage(e, "Check failed.");
-            repositories[writeIndex] = mergePreviewError(repositories[writeIndex], message, name);
-            repositories[writeIndex].check_status = e && (e.kind === "timeout" || e.name === "AbortError") ? "timeout" : "error";
-            return { name, ok: false, message };
+            const classified = classifyPreflightError(e, "Check failed.");
+            const indexNow = repositories.findIndex((r) => r.repository === name);
+            if (indexNow < 0) return { name, ok: false, message: classified.message, kind: classified.kind };
+            repositories[indexNow] = mergePreviewError(repositories[indexNow], classified.message, name);
+            repositories[indexNow].check_status = classified.kind === "timeout" ? "timeout" : "error";
+            return { name, ok: false, message: classified.message, kind: classified.kind };
         } finally {
             clearTimeout(timeoutId);
         }
-    }));
-    updateStats();
-    renderRepos();
-    updateSelectionUI();
-    return outcomes;
+    };
+
+    if (toCheck.length > 0) {
+        let batchHandled = false;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => { controller.abort(); }, PREFLIGHT_TIMEOUT_MS);
+        try {
+            const data = await requestJson(
+                "/api/sync",
+                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, repositories: toCheck }), signal: controller.signal },
+                "Check failed.",
+            );
+            if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
+            const results = Array.isArray(data && data.results) ? data.results : [];
+            const resultByName = new Map();
+            for (const res of results) {
+                if (res && typeof res.repository === "string") resultByName.set(res.repository, res);
+            }
+            for (const name of toCheck) {
+                const writeIndex = repositories.findIndex((r) => r.repository === name);
+                if (writeIndex < 0) {
+                    outcomesByName.set(name, { name, ok: false, message: "Repository is not available." });
+                    continue;
+                }
+                const res = resultByName.get(name) || null;
+                if (!res) {
+                    markError(name, "Safety check did not return a result for this repository.");
+                    continue;
+                }
+                repositories[writeIndex] = mergePreviewResult(repositories[writeIndex], res, name);
+                const isError = repositories[writeIndex].status === "error";
+                const safetyRejected = isError && /no longer an available fork|preview again|not a fork|safety|unsafe|blocked|conflict|different repository|owner mismatch/i.test(String(repositories[writeIndex].message || ""));
+                repositories[writeIndex].check_status = isError ? "error" : "ok";
+                outcomesByName.set(name, {
+                    name,
+                    ok: !isError && isSyncConfirmedRepository(repositories[writeIndex]),
+                    kind: isError ? (safetyRejected ? "safety" : "error") : "ok",
+                    message: repositories[writeIndex].message || (isError ? "Safety rejection: repository cannot be synced safely." : "Safety check passed."),
+                });
+            }
+            completed = total;
+            updateStats();
+            renderRepos();
+            updateSelectionUI();
+            reportProgress(`${toCheck.length} checked`);
+            batchHandled = true;
+        } catch (e) {
+            if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
+            const classified = classifyPreflightError(e, "Check failed.");
+            const staleSelection = classified.kind === "stale";
+            if (staleSelection && toCheck.length > 1) {
+                for (const name of toCheck) {
+                    const outcome = await runOne(name);
+                    outcomesByName.set(name, outcome);
+                    completed += 1;
+                    updateStats();
+                    renderRepos();
+                    updateSelectionUI();
+                    reportProgress(name);
+                    if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
+                }
+                batchHandled = true;
+            } else {
+                for (const name of toCheck) markError(name, classified.message, classified.kind);
+                completed = total;
+                updateStats();
+                renderRepos();
+                updateSelectionUI();
+                reportProgress(classified.kind === "timeout" ? "network/timeout" : (classified.kind === "stale" ? "stale selection" : "api/network error"));
+                batchHandled = true;
+            }
+        } finally {
+            clearTimeout(timeoutId);
+        }
+        if (!batchHandled) {
+            for (const name of toCheck) outcomesByName.set(name, { name, ok: false, message: "Check failed." });
+        }
+    } else {
+        updateStats();
+        renderRepos();
+        updateSelectionUI();
+        reportProgress("");
+    }
+
+    return requested.map((name) => outcomesByName.get(name) || { name, ok: false, message: "Check failed." });
 }
 
 async function retryCheck(name) {
@@ -1106,16 +1248,37 @@ async function runSync(mode) {
         const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
         const confirmed = await decision;
         if (!confirmed) return;
-        const preflight = await preflightSelected(requested);
+        setStatus(`PREPARING SYNC... Safety check: 0/${requested.length} repositories.`, "loading");
+        renderSyncProgress({ total: requested.length, processed: 0, active: true, current: `Safety check 0/${requested.length}: preparing...` });
+        const preflight = await preflightSelected(requested, ({ completed, total, current }) => {
+            if (!isCurrent(gen)) return;
+            const safeTotal = Number.isFinite(total) ? total : requested.length;
+            const safeCompleted = Number.isFinite(completed) ? completed : 0;
+            const suffix = current ? ` Current: ${current}` : "";
+            setStatus(`PREPARING SYNC... Safety check: ${safeCompleted}/${safeTotal} repositories.${suffix}`, "loading");
+            renderSyncProgress({
+                total: safeTotal,
+                processed: safeCompleted,
+                active: true,
+                current: `Safety check ${safeCompleted}/${safeTotal}${current ? `: ${current}` : "..."}`,
+            });
+        });
         if (!isCurrent(gen)) return;
         const failed = preflight.filter((item) => !item.ok);
         const repos = preflight.filter((item) => item.ok).map((item) => item.name);
         if (repos.length === 0) {
-            setStatus(`No selected repository passed the final safety check. ${failed.map((item) => `${item.name}: ${item.message}`).join("; ")}`, "error");
+            renderSyncProgress({ total: 0, processed: 0, active: false, current: "" });
+            const rejected = failed.filter((item) => item.kind === "safety" || item.kind === "stale").length;
+            const network = failed.filter((item) => item.kind === "timeout" || item.kind === "network" || item.kind === "error").length;
+            const parts = [];
+            if (rejected > 0) parts.push(`${rejected} safety/stale rejection(s)`);
+            if (network > 0) parts.push(`${network} API/network/timeout check failure(s)`);
+            const prefix = parts.length ? `No selected repository passed the final safety check (${parts.join(", ")}).` : "No selected repository passed the final safety check.";
+            setStatus(`${prefix} ${failed.map((item) => `${item.name}: ${item.message}`).join("; ")}`, "error");
             return;
         }
         const excludedNote = failed.length > 0
-            ? ` Excluded after safety check: ${failed.map((item) => item.name).join(", ")}.`
+            ? ` Excluded before sync: ${failed.map((item) => `${item.name} [${item.kind || "error"}]`).join(", ")}.`
             : "";
         syncInFlight = true;
         setBusyUI();
@@ -1124,8 +1287,8 @@ async function runSync(mode) {
             ? `Processing all eligible forks (0 of ${repos.length})...`
             : `Processing selected forks (0 of ${repos.length})...` });
         setStatus((mode === "all"
-            ? `SYNC ALL in progress: ${repos.length} eligible fork(s).`
-            : `SYNC CHOSEN in progress: ${repos.length} selected fork(s).`) + excludedNote, "loading");
+            ? `SYNC IN PROGRESS... SYNC ALL: ${repos.length} eligible fork(s).`
+            : `SYNC IN PROGRESS... SYNC CHOSEN: ${repos.length} selected fork(s).`) + excludedNote, "loading");
         const countsBefore = computeDashboardCounts(repositories);
         const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
         if (!submission.submitted) return;
