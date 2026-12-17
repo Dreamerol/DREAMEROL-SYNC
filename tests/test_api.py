@@ -482,6 +482,32 @@ def test_dry_run_subset_rejects_unknown_repository(client, monkeypatch):
     assert "Preview again" in response.json()["detail"]
     synchronizer.preview_fork.assert_not_called()
 
+def test_dry_run_batch_skips_missing_repo_and_keeps_valid_preview(client, monkeypatch):
+    github = make_github_client()
+    patch_github(monkeypatch, github)
+    synchronizer = Mock()
+    synchronizer.get_forks.return_value = [
+        {"full_name": "demo/a", "default_branch": "main", "parent": {"full_name": "up/a", "default_branch": "main"}},
+        {"full_name": "demo/b", "default_branch": "main", "parent": {"full_name": "up/b", "default_branch": "main"}},
+    ]
+
+    def preview_fork(fork, **kwargs):
+        if fork["full_name"] == "demo/a":
+            return {"repository": "demo/a", "status": "behind", "message": "Upstream has 1 newer commit(s).", "ahead_by": 0, "behind_by": 1}
+        raise AssertionError("preview_fork should not be called for missing repository")
+
+    synchronizer.preview_fork.side_effect = preview_fork
+    patch_synchronizer(monkeypatch, synchronizer)
+
+    response = post_sync(client, {"dry_run": True, "repositories": ["demo/a", "demo/missing"]})
+
+    assert response.status_code == 200
+    assert synchronizer.get_forks.call_count == 1
+    assert response.json()["results"] == [
+        {"repository": "demo/a", "status": "behind", "message": "Upstream has 1 newer commit(s).", "ahead_by": 0, "behind_by": 1, "last_successful_sync": None},
+        {"repository": "demo/missing", "status": "error", "message": "A selected repository is no longer an available fork for this account. Preview again.", "ahead_by": None, "behind_by": None, "last_successful_sync": None},
+    ]
+    synchronizer.preview_fork.assert_called_once()
 
 def test_default_dry_run_preview_still_compares_all(client, monkeypatch):
     github = make_github_client()

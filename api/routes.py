@@ -378,15 +378,26 @@ def sync_repositories(
                     if isinstance(fork, dict) and isinstance(fork.get("full_name"), str)
                 }
                 missing = [name for name in request.repositories if name not in forks_by_name]
-                if missing:
+                if missing and len(request.repositories) == 1:
                     raise HTTPException(
                         status_code=400,
                         detail="A selected repository is no longer an available fork for this account. Preview again.",
                     )
-                results = _dedupe_results_by_repository([
-                    synchronizer.preview_fork(forks_by_name[name])
-                    for name in request.repositories
-                ])
+                results = []
+                missing_message = "A selected repository is no longer an available fork for this account. Preview again."
+                for name in request.repositories:
+                    fork = forks_by_name.get(name)
+                    if fork is None:
+                        results.append({
+                            "repository": name,
+                            "status": "error",
+                            "message": missing_message,
+                            "ahead_by": None,
+                            "behind_by": None,
+                        })
+                        continue
+                    results.append(synchronizer.preview_fork(fork))
+                results = _dedupe_results_by_repository(results)
             else:
                 # This performs read-only comparisons; it never submits a merge request.
                 results = _dedupe_results_by_repository(synchronizer.preview_all())

@@ -29,11 +29,40 @@ export function requestErrorMessage(error, fallback = "The request failed.") {
     return message;
 }
 
+function diagnosticEndpoint(url) {
+    try {
+        const raw = typeof url === "string" ? url : String((url && url.url) || url);
+        const parsed = new URL(raw, globalThis.location ? globalThis.location.href : "http://local.invalid");
+        return parsed.pathname.slice(0, 200) || "[empty-path]";
+    } catch {
+        return "[invalid-endpoint]";
+    }
+}
+
+function recordFetchDiagnostic(url, error) {
+    const entry = {
+        endpoint: diagnosticEndpoint(url),
+        name: String((error && error.name) || "Error").slice(0, 80),
+        message: redactSensitiveText(error && error.message ? error.message : ""),
+    };
+    if (error && error.cause) {
+        entry.cause = redactSensitiveText(error.cause && error.cause.message ? error.cause.message : String(error.cause));
+    }
+    try {
+        const existing = Array.isArray(globalThis.__dreamerolFetchDiagnostics) ? globalThis.__dreamerolFetchDiagnostics : [];
+        globalThis.__dreamerolFetchDiagnostics = existing.concat(entry).slice(-50);
+    } catch {}
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+        console.warn("[requestJson] fetch failure", JSON.stringify(entry));
+    }
+}
+
 export async function requestJson(url, options = {}, fallbackMessage = "The request failed.") {
     let response;
     try {
         response = await fetch(url, { credentials: "same-origin", ...options });
     } catch (error) {
+        recordFetchDiagnostic(url, error);
         if (error && error.name === "AbortError") {
             const aborted = new Error("Check timeout");
             aborted.name = "AbortError";
