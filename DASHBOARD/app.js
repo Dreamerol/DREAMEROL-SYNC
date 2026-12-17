@@ -1242,9 +1242,9 @@ async function runSync(mode) {
             return;
         }
         const trigger = mode === "all" ? syncAllButton : syncButton;
-        const confirmMessage = (mode === "all"
-            ? `Synchronize ALL ${requested.length} eligible READY TO SYNC fork(s)? This affects all eligible repositories. Only READY TO SYNC forks can be auto-synced.`
-            : `Synchronize ${requested.length} selected READY TO SYNC fork(s)? Only READY TO SYNC forks can be auto-synced.`) + "\n\nConfirm live GitHub Sync?";
+        const confirmMessage = mode === "all"
+            ? `You are about to synchronize all ${requested.length} eligible fork repositories.\n\nThis operation will update each fork with the latest changes from its upstream repository.\n\nProceed with synchronization?`
+            : `You are about to synchronize ${requested.length} selected eligible fork repositories.\n\nThis operation will update each fork with the latest changes from its upstream repository.\n\nProceed with synchronization?`;
         const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
         const confirmed = await decision;
         if (!confirmed) return;
