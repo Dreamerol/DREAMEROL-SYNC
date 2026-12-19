@@ -353,7 +353,7 @@ def test_dashboard_syncable_status_label_is_ready_to_sync():
         " filter:html.includes('<option value=\"to-be-synced\">READY TO SYNC</option>'),"
         " legend:html.includes('<span>READY TO SYNC</span><strong id=\"summary-to-be-synced\"'),"
         " internalValue:html.includes('value=\"to-be-synced\"'),"
-        r" fixedSelectColumns:(css.match(/grid-template-columns: 17px /g) || []).length,"
+        r" fixedSelectColumns:(css.match(/grid-template-columns: 24px /g) || []).length,"
         r" autoSelectColumns:(css.match(/\.repo-row\s*\{[^}]*grid-template-columns:\s*auto/g) || []).length,"
         " oldUpperInApp:app.includes('TO BE SYNCED'),"
         " oldTitleInApp:app.includes('Ready to Sync'),"
@@ -484,8 +484,8 @@ def test_sync_action_group_confirmations_and_payload_contract():
         import {readFileSync} from 'node:fs';
         const app = readFileSync('./DASHBOARD/app.js','utf8');
         console.log(JSON.stringify({
-            chosenConfirm: app.includes('You are about to synchronize ${requested.length} selected eligible fork repositories.\\\\n\\\\nThis operation will update each fork with the latest changes from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
-            allConfirm: app.includes('You are about to synchronize all ${requested.length} eligible fork repositories.\\\\n\\\\nThis operation will update each fork with the latest changes from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
+            chosenConfirm: app.includes('You are about to synchronize ${requested.length} selected eligible fork repositories.\\\\n\\\\nThis will update each fork from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
+            allConfirm: app.includes('You are about to synchronize all ${requested.length} eligible fork repositories.\\\\n\\\\nThis will update each fork from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
             payload: app.includes('JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos })'),
             chosenHandler: app.includes('runSync("chosen")'),
             allHandler: app.includes('runSync("all")'),

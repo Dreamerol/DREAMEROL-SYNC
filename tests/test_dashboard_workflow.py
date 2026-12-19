@@ -858,7 +858,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261212b" in INDEX_SOURCE
+    assert "dashboard.css?v=20261219f" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -1944,7 +1944,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261212b" in INDEX_SOURCE
+    assert "dashboard.css?v=20261219f" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
