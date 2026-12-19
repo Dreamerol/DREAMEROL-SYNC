@@ -532,8 +532,8 @@ function updateSelectionUI() {
     syncAllButton.disabled = !idle || syncable.length === 0;
     if (syncEligibleCount) {
         syncEligibleCount.textContent = syncable.length === 0
-            ? "No SELECTABLE forks"
-            : `${syncable.length} SELECTABLE fork${syncable.length === 1 ? "" : "s"} — checks continue`;
+            ? "NO SELECTABLE FORKS"
+            : `${syncable.length} SELECTABLE FORK${syncable.length === 1 ? "" : "S"}`;
     }
     syncButton.setAttribute("aria-label", `SYNC CHOSEN ${selectedSyncable} selected fork(s)`);
     syncAllButton.setAttribute("aria-label", `SYNC ALL ${syncable.length} eligible fork(s)`);
@@ -657,9 +657,12 @@ function renderRepos() {
         li.className = `repo-row ${repoRowClass(repo, effective, isChecking)}`;
         const selectCell = document.createElement("span");
         selectCell.className = "repo-select";
+        let checkboxId = "";
         if (isSelectableCandidate(repo)) {
             const cb = document.createElement("input");
             cb.type = "checkbox";
+            checkboxId = `sync-cb-${String(repo.repository || "").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+            cb.id = checkboxId;
             cb.checked = selected.has(repo.repository);
             cb.disabled = checksRunning;
             if (checksRunning) cb.title = "Available after checks finish.";
@@ -673,8 +676,10 @@ function renderRepos() {
             selectCell.appendChild(cb);
         }
         li.appendChild(selectCell);
-        const name = document.createElement("span");
+        const name = document.createElement(checkboxId ? "label" : "span");
         name.className = "repo-name";
+        if (checkboxId) name.htmlFor = checkboxId;
+        if (checkboxId && checksRunning) name.classList.add("is-disabled");
         name.textContent = repo.repository || "unknown";
         const status = document.createElement("span");
         status.className = "repo-status";
@@ -1242,9 +1247,9 @@ async function runSync(mode) {
             return;
         }
         const trigger = mode === "all" ? syncAllButton : syncButton;
-        const confirmMessage = mode === "all"
-            ? `You are about to synchronize all ${requested.length} eligible fork repositories.\n\nThis operation will update each fork with the latest changes from its upstream repository.\n\nProceed with synchronization?`
-            : `You are about to synchronize ${requested.length} selected eligible fork repositories.\n\nThis operation will update each fork with the latest changes from its upstream repository.\n\nProceed with synchronization?`;
+    const confirmMessage = mode === "all"
+        ? `You are about to synchronize all ${requested.length} eligible fork repositories.\n\nThis will update each fork from its upstream repository.\n\nProceed with synchronization?`
+        : `You are about to synchronize ${requested.length} selected eligible fork repositories.\n\nThis will update each fork from its upstream repository.\n\nProceed with synchronization?`;
         const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
         const confirmed = await decision;
         if (!confirmed) return;

@@ -359,7 +359,7 @@ export function getSyncProgressState({ total = 0, processed = 0, active = false 
     const p = computeProgress(processed, total);
     return {
         mode: "sync",
-        label: "SYNC — processing selected forks",
+        label: "SYNC IN PROGRESS",
         active: !!active,
         processed: p.checked,
         total: p.total,
