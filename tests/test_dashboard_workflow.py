@@ -377,9 +377,9 @@ def test_reload_restores_saved_dashboard_without_rechecking_repositories():
     assert "restoreDashboardSnapshot(savedSnapshot);" in init_source
     assert init_source.index("restoreDashboardSnapshot(savedSnapshot);") < init_source.index("await preview({ auto: true });")
     assert "if (!force && (previewInFlight || backgroundScanActive || syncInFlight || operationLock || sessionExpired)) return;" in snapshot_source
-    assert 'statusFilter: filterSelect ? filterSelect.value : "all",' in snapshot_source
+    assert 'statusFilter: getFilterValue(),' in snapshot_source
     assert 'searchText: searchInput ? searchInput.value : "",' in snapshot_source
-    assert "filterSelect.value = snapshot.statusFilter;" in restore_source
+    assert "setFilterValue(snapshot.statusFilter);" in restore_source
     assert "searchInput.value = snapshot.searchText;" in restore_source
     assert 'window.addEventListener("pagehide", () => saveDashboardSnapshot({ force: true }));' in APP_SOURCE
     assert "previewInFlight = false;" in restore_source
@@ -622,7 +622,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261216b" in html
+    assert "/dashboard/static/app.js?v=20261220a" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -700,7 +700,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261216b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261220a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -858,7 +858,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261219f" in INDEX_SOURCE
+    assert "dashboard.css?v=20261220a" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
@@ -1463,9 +1463,9 @@ def test_reload_restores_saved_dashboard_without_rechecking_repositories():
     assert "restoreDashboardSnapshot(savedSnapshot);" in init_source
     assert init_source.index("restoreDashboardSnapshot(savedSnapshot);") < init_source.index("await preview({ auto: true });")
     assert "if (!force && (previewInFlight || backgroundScanActive || syncInFlight || operationLock || sessionExpired)) return;" in snapshot_source
-    assert 'statusFilter: filterSelect ? filterSelect.value : "all",' in snapshot_source
+    assert 'statusFilter: getFilterValue(),' in snapshot_source
     assert 'searchText: searchInput ? searchInput.value : "",' in snapshot_source
-    assert "filterSelect.value = snapshot.statusFilter;" in restore_source
+    assert "setFilterValue(snapshot.statusFilter);" in restore_source
     assert "searchInput.value = snapshot.searchText;" in restore_source
     assert 'window.addEventListener("pagehide", () => saveDashboardSnapshot({ force: true }));' in APP_SOURCE
     assert "previewInFlight = false;" in restore_source
@@ -1708,7 +1708,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261216b" in html
+    assert "/dashboard/static/app.js?v=20261220a" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -1786,7 +1786,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261216b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261220a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -1944,7 +1944,7 @@ def test_theme_guard_is_scoped_debounced_and_accessibility_safe():
     assert "!important" in guard_css
     assert "display:" not in guard_css
 
-    assert "dashboard.css?v=20261219f" in INDEX_SOURCE
+    assert "dashboard.css?v=20261220a" in INDEX_SOURCE
     assert "theme_guard.js?v=20261121a" in INDEX_SOURCE
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 

@@ -47,7 +47,58 @@ const syncAllButton = el("sync-all-button");
 const syncEligibleCount = el("sync-eligible-count");
 const searchInput = el("repo-search");
 const filterSelect = el("status-filter");
+const filterTrigger = el("status-filter-trigger");
+const filterValueEl = el("status-filter-value");
+const filterMenu = el("status-filter-menu");
+const filterOptions = filterMenu ? [...filterMenu.querySelectorAll(".status-filter-option")] : [];
 const statusMessage = el("status-message");
+
+function getFilterValue() {
+    return (filterSelect && filterSelect.dataset.value) || "all";
+}
+function setFilterValue(value, { emit = false } = {}) {
+    if (!filterSelect) return;
+    const allowed = filterOptions.some((o) => o.dataset.value === value) ? value : "all";
+    filterSelect.dataset.value = allowed;
+    if (filterValueEl) {
+        const selected = filterOptions.find((o) => o.dataset.value === allowed);
+        filterValueEl.textContent = selected ? selected.textContent : "ALL";
+    }
+    filterOptions.forEach((o) => {
+        const selected = o.dataset.value === allowed;
+        o.classList.toggle("is-selected", selected);
+        o.setAttribute("aria-selected", selected ? "true" : "false");
+        o.tabIndex = selected ? 0 : -1;
+    });
+    if (emit) {
+        renderRepos();
+        saveDashboardSnapshot();
+    }
+}
+function openFilterMenu() {
+    if (!filterMenu || !filterTrigger) return;
+    filterMenu.hidden = false;
+    filterTrigger.setAttribute("aria-expanded", "true");
+    const current = getFilterValue();
+    const active = filterOptions.find((o) => o.dataset.value === current) || filterOptions[0];
+    filterOptions.forEach((o) => o.classList.toggle("is-active", o === active));
+    if (active) active.focus();
+}
+function closeFilterMenu({ focusTrigger = false } = {}) {
+    if (!filterMenu || !filterTrigger) return;
+    if (filterMenu.hidden) return;
+    filterMenu.hidden = true;
+    filterTrigger.setAttribute("aria-expanded", "false");
+    filterOptions.forEach((o) => o.classList.remove("is-active"));
+    if (focusTrigger) filterTrigger.focus();
+}
+function moveFilterFocus(delta) {
+    if (!filterOptions.length) return;
+    const currentIndex = Math.max(0, filterOptions.findIndex((o) => o === document.activeElement));
+    const next = filterOptions[(currentIndex + delta + filterOptions.length) % filterOptions.length];
+    filterOptions.forEach((o) => o.classList.toggle("is-active", o === next));
+    next.focus();
+}
 const repoList = el("repo-list");
 const historyList = el("sync-history");
 const previewPanel = el("preview-progress");
@@ -214,7 +265,7 @@ function saveDashboardSnapshot({ force = false } = {}) {
             previewTotal,
             forkFlagErrors,
             listError,
-            statusFilter: filterSelect ? filterSelect.value : "all",
+            statusFilter: getFilterValue(),
             searchText: searchInput ? searchInput.value : "",
         }));
     } catch {}
@@ -260,8 +311,8 @@ function restoreDashboardSnapshot(snapshot) {
         statusMessage.className = typeof snapshot.statusClass === "string" ? snapshot.statusClass : "";
     }
     if (filterSelect && typeof snapshot.statusFilter === "string"
-        && [...filterSelect.options].some((option) => option.value === snapshot.statusFilter)) {
-        filterSelect.value = snapshot.statusFilter;
+        && filterOptions.some((option) => option.dataset.value === snapshot.statusFilter)) {
+        setFilterValue(snapshot.statusFilter);
     }
     if (searchInput && typeof snapshot.searchText === "string") searchInput.value = snapshot.searchText;
     renderPreviewProgress(false);
@@ -617,7 +668,7 @@ function updateStats() {
 
 function filteredRepos() {
     const q = (searchInput.value || "").toLowerCase();
-    const f = filterSelect.value;
+    const f = getFilterValue();
     return sortReposForDisplay(repositories.filter((r) => {
         if (!r || r.fork !== true) return false;
         const matchesQ = !q || (r.repository || "").toLowerCase().includes(q);
@@ -1424,7 +1475,53 @@ if (switchAccountButton) {
 syncButton.addEventListener("click", () => runSync("chosen"));
 syncAllButton.addEventListener("click", () => runSync("all"));
 searchInput.addEventListener("input", () => { renderRepos(); saveDashboardSnapshot(); });
-filterSelect.addEventListener("change", () => { renderRepos(); saveDashboardSnapshot(); });
+if (filterTrigger && filterMenu) {
+    filterTrigger.addEventListener("click", () => {
+        if (filterMenu.hidden) openFilterMenu();
+        else closeFilterMenu();
+    });
+    filterTrigger.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openFilterMenu();
+        } else if (e.key === "Escape") {
+            closeFilterMenu({ focusTrigger: true });
+        }
+    });
+    filterMenu.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            e.preventDefault();
+            closeFilterMenu({ focusTrigger: true });
+        } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            moveFilterFocus(1);
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            moveFilterFocus(-1);
+        } else if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            const active = document.activeElement;
+            if (active && active.dataset && active.dataset.value) {
+                setFilterValue(active.dataset.value, { emit: true });
+                closeFilterMenu({ focusTrigger: true });
+            }
+        } else if (e.key === "Tab") {
+            closeFilterMenu();
+        }
+    });
+    filterOptions.forEach((option) => {
+        option.addEventListener("click", () => {
+            setFilterValue(option.dataset.value || "all", { emit: true });
+            closeFilterMenu({ focusTrigger: true });
+        });
+    });
+    document.addEventListener("click", (e) => {
+        if (filterMenu.hidden) return;
+        if (filterSelect && filterSelect.contains(e.target)) return;
+        closeFilterMenu();
+    });
+}
+setFilterValue(getFilterValue());
 function handlePageShowRestore(event) {
     if (!event.persisted || syncInFlight || operationLock) return;
     if (initialized && !previewInFlight && !backgroundScanActive) {

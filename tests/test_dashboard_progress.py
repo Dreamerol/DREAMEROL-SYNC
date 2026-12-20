@@ -1,4 +1,4 @@
-﻿import json
+import json
 import subprocess
 from pathlib import Path
 
@@ -350,9 +350,9 @@ def test_dashboard_syncable_status_label_is_ready_to_sync():
         " hasUnverifiedBangLabel:app.includes('UNVERIFIED!!!'),"
         " oldCheckFailedBadgeInApp:app.includes('(CHECK FAILED)'),"
         " stat:html.includes('<span class=\"stat-label\">READY TO SYNC</span>'),"
-        " filter:html.includes('<option value=\"to-be-synced\">READY TO SYNC</option>'),"
+        " filter:html.includes('data-value=\"to-be-synced\"') && html.includes('>READY TO SYNC</li>'),"
         " legend:html.includes('<span>READY TO SYNC</span><strong id=\"summary-to-be-synced\"'),"
-        " internalValue:html.includes('value=\"to-be-synced\"'),"
+        " internalValue:html.includes('data-value=\"to-be-synced\"'),"
         r" fixedSelectColumns:(css.match(/grid-template-columns: 24px /g) || []).length,"
         r" autoSelectColumns:(css.match(/\.repo-row\s*\{[^}]*grid-template-columns:\s*auto/g) || []).length,"
         " oldUpperInApp:app.includes('TO BE SYNCED'),"
