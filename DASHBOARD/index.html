@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#07090d">
     <title>DREAMEROL SYNC - Dashboard</title>
-    <link rel="stylesheet" href="/dashboard/static/dashboard.css?v=20261219f">
+    <link rel="stylesheet" href="/dashboard/static/dashboard.css?v=20261220a">
     <script type="module" src="/dashboard/static/theme_guard.js?v=20261121a"></script>
 </head>
 <body>
@@ -101,12 +101,18 @@
                 </div>
                 <div class="repo-tools">
                     <input type="search" id="repo-search" placeholder="Search repositories" aria-label="Search repositories">
-                    <select id="status-filter" aria-label="Filter by status">
-                        <option value="all">ALL</option>
-                        <option value="up-to-date">UP TO DATE</option>
-                        <option value="to-be-synced">READY TO SYNC</option>
-                        <option value="unsyncable">UNSYNCABLE</option>
-                    </select>
+                    <div class="status-filter" id="status-filter" data-value="all">
+                        <button type="button" id="status-filter-trigger" class="status-filter-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="status-filter-menu" aria-label="Filter by status">
+                            <span id="status-filter-value" class="status-filter-value">ALL</span>
+                            <svg class="status-filter-caret" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" /></svg>
+                        </button>
+                        <ul id="status-filter-menu" class="status-filter-menu" role="listbox" aria-label="Filter by status" tabindex="-1" hidden>
+                            <li role="option" class="status-filter-option is-selected" data-value="all" aria-selected="true" tabindex="0">ALL</li>
+                            <li role="option" class="status-filter-option" data-value="up-to-date" aria-selected="false" tabindex="-1">UP TO DATE</li>
+                            <li role="option" class="status-filter-option" data-value="to-be-synced" aria-selected="false" tabindex="-1">READY TO SYNC</li>
+                            <li role="option" class="status-filter-option" data-value="unsyncable" aria-selected="false" tabindex="-1">UNSYNCABLE</li>
+                        </ul>
+                    </div>
                 </div>
             </div>
             <ul id="repo-list" class="repo-list"></ul>
@@ -148,6 +154,6 @@
             </div>
         </div>
     </div>
-    <script type="module" src="/dashboard/static/app.js?v=20261216b"></script>
+    <script type="module" src="/dashboard/static/app.js?v=20261220a"></script>
 </body>
 </html>
