@@ -938,8 +938,9 @@ def test_checkboxes_lock_until_checks_finish_and_selection_is_persisted():
     assert "selected = loadSelection();" in APP_SOURCE
     assert "if (repositories.length > 0) {" in APP_SOURCE
     assert "const available = new Set(repositories.map((r) => r.repository));" in APP_SOURCE
-    assert "cb.disabled = checksRunning;" in APP_SOURCE
-    assert 'if (checksRunning) cb.title = "Available after checks finish.";' in APP_SOURCE
+    assert "cb.disabled = checksRunning || syncInFlight || operationLock;" in APP_SOURCE
+    assert 'if (syncInFlight || operationLock) cb.title = "Available after sync finishes.";' in APP_SOURCE
+    assert 'else if (checksRunning) cb.title = "Available after checks finish.";' in APP_SOURCE
     assert "if (cb.checked) selected.add(repo.repository); else selected.delete(repo.repository);" in APP_SOURCE
     assert "saveSelection();" in APP_SOURCE
     assert "const checksRunning = previewInFlight || backgroundScanActive;" in APP_SOURCE
@@ -2024,8 +2025,9 @@ def test_checkboxes_lock_until_checks_finish_and_selection_is_persisted():
     assert "selected = loadSelection();" in APP_SOURCE
     assert "if (repositories.length > 0) {" in APP_SOURCE
     assert "const available = new Set(repositories.map((r) => r.repository));" in APP_SOURCE
-    assert "cb.disabled = checksRunning;" in APP_SOURCE
-    assert 'if (checksRunning) cb.title = "Available after checks finish.";' in APP_SOURCE
+    assert "cb.disabled = checksRunning || syncInFlight || operationLock;" in APP_SOURCE
+    assert 'if (syncInFlight || operationLock) cb.title = "Available after sync finishes.";' in APP_SOURCE
+    assert 'else if (checksRunning) cb.title = "Available after checks finish.";' in APP_SOURCE
     assert "if (cb.checked) selected.add(repo.repository); else selected.delete(repo.repository);" in APP_SOURCE
     assert "saveSelection();" in APP_SOURCE
     assert "const checksRunning = previewInFlight || backgroundScanActive;" in APP_SOURCE
@@ -2206,3 +2208,36 @@ def test_sync_confirmation_is_manual_and_accessible():
     assert "decision: Promise.resolve(true)" not in APP_SOURCE
     assert "confirmFocusRestore.focus();" in APP_SOURCE
     assert 'if (event.key === "Escape") {' in APP_SOURCE
+
+def test_checkboxes_disabled_for_all_forks_during_preparing_sync_and_reenabled_after_outcomes():
+    source = run_sync_source()
+
+    # Dynamic lock applies to every rendered fork checkbox (any count/mode), not hardcoded IDs.
+    assert "cb.disabled = checksRunning || syncInFlight || operationLock;" in APP_SOURCE
+    assert 'if (syncInFlight || operationLock) return;' in APP_SOURCE
+    assert "for (const repo of filteredRepos())" in APP_SOURCE
+    assert "if (isSelectableCandidate(repo)) {" in APP_SOURCE
+    assert 'mode === "all"' in source
+    assert "Array.from(selected)" in source
+
+    # PREPARING SYNC: lock starts immediately before confirmation/preflight/sync work.
+    lock_idx = source.index("operationLock = true;")
+    busy_idx = source.index("setBusyUI();", lock_idx)
+    selection_idx = source.index("updateSelectionUI();", busy_idx)
+    render_idx = source.index("renderRepos();", selection_idx)
+    confirm_idx = source.index("const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);", lock_idx)
+    confirmed_idx = source.index("if (!confirmed) return;", confirm_idx)
+    preparing_idx = source.index("setStatus(`PREPARING SYNC... Safety check: 0/${requested.length} repositories.`", confirmed_idx)
+    preflight_idx = source.index("const preflight = await preflightSelected(requested,", preparing_idx)
+    assert lock_idx < busy_idx < selection_idx < render_idx < confirm_idx < confirmed_idx < preparing_idx < preflight_idx
+
+    # Sync start keeps lock and rerenders; cleanup always re-enables on success/failure/cancel.
+    sync_start_idx = source.index("syncInFlight = true;", preflight_idx)
+    sync_render_idx = source.index("renderRepos();", sync_start_idx)
+    finally_idx = source.index("} finally {", sync_start_idx)
+    finally_sync = source.index("syncInFlight = false;", finally_idx)
+    finally_unlock = source.index("operationLock = false;", finally_sync)
+    finally_busy = source.index("setBusyUI();", finally_unlock)
+    finally_render = source.index("renderRepos();", finally_busy)
+    finally_selection = source.index("updateSelectionUI();", finally_render)
+    assert sync_start_idx < sync_render_idx < finally_idx < finally_sync < finally_unlock < finally_busy < finally_render < finally_selection
