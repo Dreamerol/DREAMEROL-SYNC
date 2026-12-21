@@ -715,10 +715,12 @@ function renderRepos() {
             checkboxId = `sync-cb-${String(repo.repository || "").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
             cb.id = checkboxId;
             cb.checked = selected.has(repo.repository);
-            cb.disabled = checksRunning;
-            if (checksRunning) cb.title = "Available after checks finish.";
+            cb.disabled = checksRunning || syncInFlight || operationLock;
+            if (syncInFlight || operationLock) cb.title = "Available after sync finishes.";
+            else if (checksRunning) cb.title = "Available after checks finish.";
             cb.setAttribute("aria-label", `Select ${repo.repository} for SYNC`);
             cb.addEventListener("change", () => {
+                if (syncInFlight || operationLock) return;
                 if (cb.checked) selected.add(repo.repository); else selected.delete(repo.repository);
                 saveSelection();
                 updateSelectionUI();
@@ -730,7 +732,7 @@ function renderRepos() {
         const name = document.createElement(checkboxId ? "label" : "span");
         name.className = "repo-name";
         if (checkboxId) name.htmlFor = checkboxId;
-        if (checkboxId && checksRunning) name.classList.add("is-disabled");
+        if (checkboxId && (checksRunning || syncInFlight || operationLock)) name.classList.add("is-disabled");
         name.textContent = repo.repository || "unknown";
         const status = document.createElement("span");
         status.className = "repo-status";
@@ -1286,6 +1288,7 @@ async function runSync(mode) {
     operationLock = true;
     setBusyUI();
     updateSelectionUI();
+    renderRepos();
     try {
         const syncable = syncableRepositories();
         const requested = mode === "all"
@@ -1339,6 +1342,7 @@ async function runSync(mode) {
         syncInFlight = true;
         setBusyUI();
         updateSelectionUI();
+        renderRepos();
         renderSyncProgress({ total: repos.length, processed: 0, active: true, current: mode === "all"
             ? `Processing all eligible forks (0 of ${repos.length})...`
             : `Processing selected forks (0 of ${repos.length})...` });
@@ -1375,6 +1379,7 @@ async function runSync(mode) {
         operationLock = false;
         if (isCurrent(gen)) {
             setBusyUI();
+            renderRepos();
             updateSelectionUI();
             saveDashboardSnapshot();
             renderSyncProgress({ total: 0, processed: 0, active: false, current: "" });
