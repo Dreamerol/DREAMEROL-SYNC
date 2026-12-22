@@ -220,18 +220,6 @@ Before getting started, make sure you have:
 
 
 
-### ⚠️ Important — Do Not Refresh During Synchronization
-
-**Do not refresh or reload the Dashboard page while a synchronization operation (SYNC ALL or SYNC CHOSEN) is in progress.**
-
-Refreshing the page during an active synchronization may interrupt the Dashboard's progress monitoring and prevent you from seeing the operation's final status and results.
-
-**Wait until the synchronization operation has fully completed before refreshing the page.**
-
-
-
-
-<br>
 
 
 
@@ -241,6 +229,19 @@ Refreshing the page during an active synchronization may interrupt the Dashboard
 No AI assistant? No problem! Follow the Installation instructions to set up the environment and dependencies, then use the Web Dashboard instructions to launch the application: 📄 [**DREAMEROL SYNC — Technical Guide**](https://github.com/Dreamerol/DREAMEROL-SYNC/blob/main/docs/00%20-%20DREAMEROL%20SYNC%20-%20TECHNICAL%20GUIDE.md)
 
 **That's it! Welcome to DREAMEROL SYNC!** 🌙
+
+
+
+
+
+### ⚠️ Important — Do Not Refresh During Synchronization
+
+**Do not refresh or reload the Dashboard page while a synchronization operation (SYNC ALL or SYNC CHOSEN) is in progress.**
+
+Refreshing the page during an active synchronization may interrupt the Dashboard's progress monitoring and prevent you from seeing the operation's final status and results.
+
+**Wait until the synchronization operation has fully completed before refreshing the page.**
+
 
 
 
