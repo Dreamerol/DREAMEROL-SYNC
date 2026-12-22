@@ -220,6 +220,21 @@ Before getting started, make sure you have:
 
 
 
+### ⚠️ Important — Do Not Refresh During Synchronization
+
+**Do not refresh or reload the Dashboard page while a synchronization operation (SYNC ALL or SYNC CHOSEN) is in progress.**
+
+Refreshing the page during an active synchronization may interrupt the Dashboard's progress monitoring and prevent you from seeing the operation's final status and results.
+
+**Wait until the synchronization operation has fully completed before refreshing the page.**
+
+
+
+
+<br>
+
+
+
 
 ### Without an AI Assistant
 
