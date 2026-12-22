@@ -233,6 +233,10 @@ No AI assistant? No problem! Follow the Installation instructions to set up the 
 
 
 
+<br>
+
+
+
 
 ### ⚠️ Important — Do Not Refresh During Synchronization
 
@@ -241,8 +245,6 @@ No AI assistant? No problem! Follow the Installation instructions to set up the 
 Refreshing the page during an active synchronization may interrupt the Dashboard's progress monitoring and prevent you from seeing the operation's final status and results.
 
 **Wait until the synchronization operation has fully completed before refreshing the page.**
-
-
 
 
 
