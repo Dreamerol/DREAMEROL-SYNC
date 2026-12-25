@@ -1,6 +1,7 @@
 """GitHub API client for repository management."""
 
 import time
+from urllib.parse import quote
 
 import requests
 
@@ -23,6 +24,14 @@ class GitHubClient:
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": "2022-11-28",
         })
+
+    @staticmethod
+    def _basehead(upstream_owner, upstream_branch, fork_owner, fork_branch):
+        """Build the compare path segment; names such as "fix#1" must be escaped."""
+        return (
+            f"{upstream_owner}:{quote(upstream_branch, safe='/')}..."
+            f"{fork_owner}:{quote(fork_branch, safe='/')}"
+        )
 
     @staticmethod
     def _retryable_get_error(error):
@@ -102,7 +111,7 @@ class GitHubClient:
         fork_owner, fork_name = fork_full_name.split("/", 1)
         upstream_owner, _ = upstream_full_name.split("/", 1)
 
-        basehead = f"{upstream_owner}:{upstream_branch}...{fork_owner}:{fork_branch}"
+        basehead = self._basehead(upstream_owner, upstream_branch, fork_owner, fork_branch)
         endpoint = f"/repos/{fork_owner}/{fork_name}/compare/{basehead}"
         url = f"{self.BASE_URL}{endpoint}"
         req_id = request_id or str(uuid.uuid4())
@@ -241,9 +250,8 @@ class GitHubClient:
         fork_owner, fork_name = fork_full_name.split("/", 1)
         upstream_owner, _ = upstream_full_name.split("/", 1)
 
-        basehead = (
-            f"{upstream_owner}:{upstream_branch.strip()}..."
-            f"{fork_owner}:{fork_branch.strip()}"
+        basehead = self._basehead(
+            upstream_owner, upstream_branch.strip(), fork_owner, fork_branch.strip()
         )
 
         return self._request(

@@ -301,7 +301,7 @@ def main(argv=None):
             print(f"{result['repository']}: {result['status']}")
             if result.get("message"):
                 print(f"  {result['message']}")
-        return 1 if any(result.get("status") in {"error", "conflict"} for result in results) else 0
+        return 1 if any(result.get("status") in {"error", "conflict", "ambiguous"} for result in results) else 0
 
     except (RequestException, ValueError, KeyError, TypeError) as error:
         print(f"Error: {error}", file=sys.stderr)
