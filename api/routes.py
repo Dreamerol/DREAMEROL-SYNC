@@ -54,6 +54,7 @@ class SyncResult(BaseModel):
     behind_by: int | None = None
     last_successful_sync: str | None = None
     fork: bool | None = None
+    upstream_full_name: str | None = None
 
     @model_serializer
     def serialize_result(self) -> dict:
@@ -67,6 +68,8 @@ class SyncResult(BaseModel):
         }
         if self.fork is not None:
             data["fork"] = self.fork
+        if self.upstream_full_name is not None:
+            data["upstream_full_name"] = self.upstream_full_name
         return data
 
 
@@ -210,6 +213,12 @@ def _github_error_response(
         status_code=502,
         content={"detail": "Could not reach GitHub."},
     )
+
+
+def _upstream_full_name(fork: dict) -> str | None:
+    parent = fork.get("parent")
+    name = parent.get("full_name") if isinstance(parent, dict) else None
+    return name if isinstance(name, str) and name.strip() else None
 
 
 @router.post("/auth/start", response_model=AuthStartResponse)
@@ -376,6 +385,7 @@ def sync_repositories(
                         "ahead_by": None,
                         "behind_by": None,
                         "fork": fork.get("fork") if isinstance(fork.get("fork"), bool) else None,
+                        "upstream_full_name": _upstream_full_name(fork),
                     }
                     for fork in current_forks
                     if isinstance(fork, dict) and isinstance(fork.get("full_name"), str)
