@@ -151,3 +151,69 @@ def test_status_after_sync_does_not_claim_that_checks_are_running():
         console.log(JSON.stringify(page.byId('status-message').textContent));
     """)
     assert out == "SYNC ALL: 1 synchronized, 0 skipped, 0 failed, 0 need attention."
+
+
+def test_upstream_is_linked_and_survives_checks_and_sync():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1, 'me/b': 0});
+        const page = await openDashboard((url, body) => {
+            const response = api(url, body);
+            if (body && body.mode === 'list') response.data.results[0].upstream_full_name = 'octo/original';
+            return response;
+        });
+        const cell = (name) => {
+            const link = page.find(name, (n) => n.tag === 'a');
+            return link ? [link.textContent, link.href, link.rel] : page.find(name, (n) => n.className.includes('repo-upstream')).textContent;
+        };
+        const checked = cell('me/a');
+        await page.syncAll();
+        console.log(JSON.stringify({checked, synced: cell('me/a'), unknown: cell('me/b')}));
+    """)
+    link = ["octo/original", "https://github.com/octo/original", "noopener noreferrer"]
+    assert out == {"checked": link, "synced": link, "unknown": "—"}
+
+
+def test_sync_chosen_shows_how_many_forks_are_selected():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({'me/a': 1, 'me/b': 2}));
+        const button = page.byId('sync-button');
+        const state = () => [button.querySelector('.sync-title').textContent, button.disabled];
+        const toggle = (name, checked) => {
+            const box = page.find(name, (n) => n.type === 'checkbox');
+            box.checked = checked;
+            for (const handler of box.listeners.change) handler({});
+        };
+        const steps = [state()];
+        toggle('me/a', true); steps.push(state());
+        toggle('me/b', true); steps.push(state());
+        toggle('me/a', false); toggle('me/b', false); steps.push(state());
+        console.log(JSON.stringify(steps));
+    """)
+    assert out == [
+        ["SYNC CHOSEN", True],
+        ["SYNC CHOSEN (1)", False],
+        ["SYNC CHOSEN (2)", False],
+        ["SYNC CHOSEN", True],
+    ]
+
+
+def test_upstream_link_uses_the_same_tab_except_during_a_sync():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1});
+        const page = await openDashboard((url, body) => {
+            const response = api(url, body);
+            if (body && body.mode === 'list') response.data.results[0].upstream_full_name = 'octo/original';
+            return response;
+        });
+        const target = () => {
+            const link = page.find('me/a', (n) => n.tag === 'a');
+            link.click();
+            return link.target;
+        };
+        const idle = target();
+        await page.click('sync-all-button');
+        const syncing = target();
+        await page.click('sync-confirm-confirm');
+        console.log(JSON.stringify({idle, syncing, after: target()}));
+    """)
+    assert out == {"idle": "", "syncing": "_blank", "after": ""}
