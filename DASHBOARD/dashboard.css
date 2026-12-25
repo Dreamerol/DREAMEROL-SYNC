@@ -272,8 +272,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
         0 0 82px rgba(215, 50, 205, 0.55);
 }
 .hero-sync-button:disabled {
-    opacity: 0.9;
-    filter: brightness(0.92) saturate(0.8);
+    background: #9638BC;
+    opacity: 1;
     cursor: not-allowed;
     animation: none;
     box-shadow:
@@ -325,8 +325,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 .hero-sync-button--all:disabled {
     background: #1C966D;
-    filter: none;
-    opacity: 1;
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, 0.18),
         inset 0 -3px 0 rgba(1, 54, 42, 0.4),
@@ -903,21 +901,17 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
             0 5px 0 #0b1220,
             0 7px 11px rgba(2, 6, 23, 0.4),
             0 12px 22px rgba(2, 6, 23, 0.28) !important;
-        filter: brightness(0.92) saturate(0.8) !important;
-        opacity: 0.9 !important;
+        opacity: 1 !important;
         animation: none !important;
     }
     /* Muted by colour instead of a filter, so the white text stays pure white. */
-    :root[data-theme-guard="on"] .hero-sync-button--all:disabled {
-        background: #1C966D !important;
-        filter: none !important;
-        opacity: 1 !important;
-    }
+    :root[data-theme-guard="on"] .hero-sync-button--chosen:disabled { background: #9638BC !important; }
+    :root[data-theme-guard="on"] .hero-sync-button--all:disabled { background: #1C966D !important; }
     :root[data-theme-guard="on"] .button-icon { fill: none !important; stroke: currentColor !important; }
     :root[data-theme-guard="on"] .sync-title { color: #FFFFFF !important; }
     :root[data-theme-guard="on"] .dashboard .repo-upstream a { color: #93c5fd !important; }
     :root[data-theme-guard="on"] .hero-sync-button .button-icon * { color: inherit !important; }
-    :root[data-theme-guard="on"] .hero-sync-button--all:disabled > * { color: #FFFFFF !important; }
+    :root[data-theme-guard="on"] .hero-sync-button > * { color: #FFFFFF !important; }
     :root[data-theme-guard="on"] .hero-sync-button--all:not(:disabled) > * { color: #03281d !important; }
     :root[data-theme-guard="on"] .hero-sync-button::after {
         background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.02) 60%, transparent 100%) !important;
