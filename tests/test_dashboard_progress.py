@@ -418,7 +418,7 @@ def test_dashboard_sync_action_group_has_purple_chosen_and_green_all():
             flexWrap: actionMatch[1].includes('flex-wrap: wrap'),
             mobileFullWidth: mobileMatch[1].includes('flex: 1 1 100%'),
             purple: baseMatch[1].includes('#C93BFF'),
-            green: allMatch[1].includes('#10EFA2'),
+            green: allMatch[1].includes('#0CCB88'),
             stroke: (titleMatch[1].match(/-webkit-text-stroke:\s*\d+px\s*rgba?\([^)]*\)/) || [''])[0],
             shadowLayers: (shadow.match(/\b0\s+-?\d+px/g) || []).length,
         }));

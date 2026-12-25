@@ -34,6 +34,7 @@ class FakeElement {
     removeAttribute(name) { delete this.attributes[name]; }
     addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); }
     removeEventListener(type, handler) { this.listeners[type] = (this.listeners[type] || []).filter((h) => h !== handler); }
+    querySelector(selector) { return ((this.queried ||= {})[selector] ||= new FakeElement()); }
     querySelectorAll() { return []; }
     contains() { return false; }
     focus() {}
@@ -96,6 +97,7 @@ export async function openDashboard(api) {
         calls,
         byId,
         settle: async () => { for (let i = 0; i < 200; i += 1) await new Promise((r) => setImmediate(r)); },
+        find: (name, predicate) => row(name).find(predicate),
         status: (name) => row(name).find((n) => n.className === "repo-status").textContent,
         text: (name) => row(name).textContent,
         hasRetry: (name) => !!retry(name),
