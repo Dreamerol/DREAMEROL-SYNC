@@ -103,21 +103,38 @@ class SyncHistoryStore:
         return self._path
 
     def _load(self) -> dict:
+        """Read the history for display; an unreadable file is shown as empty."""
+        try:
+            return self._read()
+        except (OSError, ValueError):
+            return {"accounts": {}}
+
+    def _load_for_update(self) -> dict:
+        """Read the history before rewriting it, without losing what is on disk.
+
+        A file that cannot be read raises OSError so the caller does not replace
+        it. A damaged file is moved aside before a new history is started.
+        """
+        try:
+            return self._read()
+        except ValueError:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            os.replace(
+                self._path,
+                self._path.with_name(f"{self._path.name}.corrupt-{stamp}"),
+            )
+            return {"accounts": {}}
+
+    def _read(self) -> dict:
+        """Return the stored data; raise ValueError when its content is damaged."""
         try:
             raw = self._path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return {"accounts": {}}
-        except OSError:
-            return {"accounts": {}}
-        try:
-            data = json.loads(raw)
-        except (TypeError, ValueError):
-            return {"accounts": {}}
-        if not isinstance(data, dict):
-            return {"accounts": {}}
-        accounts = data.get("accounts")
-        if not isinstance(accounts, dict):
-            data["accounts"] = {}
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("accounts", {}), dict):
+            raise ValueError("Invalid sync history file.")
+        data.setdefault("accounts", {})
         return data
 
     def _save(self, data: dict) -> None:
@@ -183,7 +200,7 @@ class SyncHistoryStore:
         repo = _normalize_repo(repository)
         ts = self._clock()
         with _LOCK:
-            data = self._load()
+            data = self._load_for_update()
             accounts = data.setdefault("accounts", {})
             if not isinstance(accounts, dict):
                 accounts = {}
@@ -243,7 +260,7 @@ class SyncHistoryStore:
             "summary": _summarize_results(clean_results),
         }
         with _LOCK:
-            data = self._load()
+            data = self._load_for_update()
             accounts = data.setdefault("accounts", {})
             if not isinstance(accounts, dict):
                 accounts = {}

@@ -46,6 +46,7 @@ const syncButton = el("sync-button");
 const syncAllButton = el("sync-all-button");
 const syncEligibleCount = el("sync-eligible-count");
 const searchInput = el("repo-search");
+const refreshButton = el("refresh-button");
 const filterSelect = el("status-filter");
 const filterTrigger = el("status-filter-trigger");
 const filterValueEl = el("status-filter-value");
@@ -518,6 +519,7 @@ function setBusyUI() {
     if (busy) {
         syncButton.disabled = true;
         syncAllButton.disabled = true;
+        if (refreshButton) refreshButton.disabled = true;
     }
 }
 
@@ -581,6 +583,7 @@ function updateSelectionUI() {
     const idle = !syncInFlight && !operationLock && !checksRunning && !sessionExpired;
     syncButton.disabled = !idle || selectedSyncable === 0;
     syncAllButton.disabled = !idle || syncable.length === 0;
+    if (refreshButton) refreshButton.disabled = !idle || !currentAccount;
     if (syncEligibleCount) {
         syncEligibleCount.textContent = syncable.length === 0
             ? "NO SELECTABLE FORKS"
@@ -749,7 +752,7 @@ function renderRepos() {
         const deltas = [];
         if (Number.isInteger(repo.ahead_by)) deltas.push(`${repo.ahead_by} ahead`);
         if (Number.isInteger(repo.behind_by)) deltas.push(`${repo.behind_by} behind`);
-        const messageText = !isChecking ? (checkFailed ? repo.preview_error : (repo.message || "")) : "";
+        const messageText = !isChecking ? ((checkFailed && repo.preview_error) || repo.message || "") : "";
         meta.textContent = `${deltas.length ? `(${deltas.join(", ")})` : "—"}${messageText ? ` - ${messageText}` : ""}`;
         if (repo.check_status === "error" || repo.check_status === "timeout") {
             const retry = document.createElement("button");
@@ -904,6 +907,14 @@ async function preview({ auto = false } = {}) {
     }
 }
 
+async function refreshChecks() {
+    if (syncInFlight || operationLock || previewInFlight || backgroundScanActive || sessionExpired) return;
+    // Fresh GitHub data replaces the rows left by the last sync.
+    operationLockedNames = new Set();
+    if (lastOperation) lastOperation = { ...lastOperation, source: "restored" };
+    await preview({ auto: false });
+}
+
 async function runBackgroundChecks(gen, auto = false) {
     const queue = repositories
         .filter((r) => r && typeof r.repository === "string" && !operationLockedNames.has(r.repository))
@@ -947,7 +958,7 @@ async function runBackgroundChecks(gen, auto = false) {
                 const result = byName.get(name) || null;
                 if (result) {
                     repositories[writeIndex] = mergePreviewResult(repositories[writeIndex], result, name);
-                    if (repositories[writeIndex]) repositories[writeIndex].check_status = "ok";
+                    if (repositories[writeIndex]) repositories[writeIndex].check_status = repositories[writeIndex].status === "error" ? "error" : "ok";
                 } else {
                     repositories[writeIndex] = mergePreviewError(repositories[writeIndex], "No matching result returned.", name);
                     if (repositories[writeIndex]) repositories[writeIndex].check_status = "error";
@@ -1121,14 +1132,14 @@ async function preflightSelected(names, onProgress) {
         }
     };
 
-    if (toCheck.length > 0) {
-        let batchHandled = false;
+    for (let i = 0; i < toCheck.length; i += BATCH_CHECK_SIZE) {
+        const batch = toCheck.slice(i, i + BATCH_CHECK_SIZE);
         const controller = new AbortController();
         const timeoutId = setTimeout(() => { controller.abort(); }, PREFLIGHT_TIMEOUT_MS);
         try {
             const data = await requestJson(
                 "/api/sync",
-                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, repositories: toCheck }), signal: controller.signal },
+                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, repositories: batch }), signal: controller.signal },
                 "Check failed.",
             );
             if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
@@ -1137,7 +1148,7 @@ async function preflightSelected(names, onProgress) {
             for (const res of results) {
                 if (res && typeof res.repository === "string") resultByName.set(res.repository, res);
             }
-            for (const name of toCheck) {
+            for (const name of batch) {
                 const writeIndex = repositories.findIndex((r) => r.repository === name);
                 if (writeIndex < 0) {
                     outcomesByName.set(name, { name, ok: false, message: "Repository is not available." });
@@ -1159,18 +1170,17 @@ async function preflightSelected(names, onProgress) {
                     message: repositories[writeIndex].message || (isError ? "Safety rejection: repository cannot be synced safely." : "Safety check passed."),
                 });
             }
-            completed = total;
+            completed += batch.length;
             updateStats();
             renderRepos();
             updateSelectionUI();
-            reportProgress(`${toCheck.length} checked`);
-            batchHandled = true;
+            reportProgress(`${completed} checked`);
         } catch (e) {
             if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
             const classified = classifyPreflightError(e, "Check failed.");
             const staleSelection = classified.kind === "stale";
-            if (staleSelection && toCheck.length > 1) {
-                for (const name of toCheck) {
+            if (staleSelection && batch.length > 1) {
+                for (const name of batch) {
                     const outcome = await runOne(name);
                     outcomesByName.set(name, outcome);
                     completed += 1;
@@ -1180,23 +1190,19 @@ async function preflightSelected(names, onProgress) {
                     reportProgress(name);
                     if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
                 }
-                batchHandled = true;
             } else {
-                for (const name of toCheck) markError(name, classified.message, classified.kind);
-                completed = total;
+                for (const name of batch) markError(name, classified.message, classified.kind);
+                completed += batch.length;
                 updateStats();
                 renderRepos();
                 updateSelectionUI();
                 reportProgress(classified.kind === "timeout" ? "network/timeout" : (classified.kind === "stale" ? "stale selection" : "api/network error"));
-                batchHandled = true;
             }
         } finally {
             clearTimeout(timeoutId);
         }
-        if (!batchHandled) {
-            for (const name of toCheck) outcomesByName.set(name, { name, ok: false, message: "Check failed." });
-        }
-    } else {
+    }
+    if (toCheck.length === 0) {
         updateStats();
         renderRepos();
         updateSelectionUI();
@@ -1210,6 +1216,8 @@ async function retryCheck(name) {
     if (syncInFlight || operationLock) return;
     const repo = repositories.find((r) => r.repository === name);
     if (!repo) return;
+    // The lock only keeps older checks from overwriting a sync result.
+    operationLockedNames.delete(name);
     repo.check_status = "running";
     renderRepos();
     await preflightSelected([name]);
@@ -1367,6 +1375,12 @@ async function runSync(mode) {
         const action = mode === "all" ? "SYNC ALL" : "SYNC CHOSEN";
         const historySummary = `${action}: ${summary.success} synchronized, ${summary.skipped} skipped, ${summary.failed} failed, ${summary.manual} need attention`;
         addHistory({ summary: historySummary });
+        if (data.history_saved === false) {
+            authoritativeOperations = [];
+            renderHistory();
+            setStatus(`${historySummary}. The sync history file could not be saved.`, summary.failed > 0 ? "error" : "warning");
+            return;
+        }
         await restoreAuthoritativeOperation(gen);
         setStatus(`${historySummary}. Background checks continue.`, summary.failed > 0 ? "error" : "success");
     } catch (e) {
@@ -1432,20 +1446,25 @@ async function initDashboard({ force = false } = {}) {
         ? (savedSnapshot.lastOperation.operationId || savedSnapshot.lastOperation.operation_id || "")
         : "";
     const storedOperationId = storedOperation ? storedOperation.operationId : "";
+    let restoredSnapshot = false;
     if (savedSnapshot && snapshotOperationId === storedOperationId) {
         const snapshotComplete = !Number.isFinite(savedSnapshot.checkedCount)
             || !Number.isFinite(savedSnapshot.previewTotal)
             || savedSnapshot.checkedCount >= savedSnapshot.previewTotal;
         if (snapshotComplete) {
+            // Show the saved rows at once; the checks below replace them.
             restoreDashboardSnapshot(savedSnapshot);
-            return;
+            operationLockedNames = new Set();
+            restoredSnapshot = true;
         }
-        clearDashboardSnapshot();
     }
-    if (savedSnapshot) clearDashboardSnapshot();
-    selected = loadSelection();
-    applyOperation(storedOperation, { source: "restored" });
+    clearDashboardSnapshot();
+    if (!restoredSnapshot) {
+        selected = loadSelection();
+        applyOperation(storedOperation, { source: "restored" });
+    }
     await restoreAuthoritativeOperation(gen);
+    if (syncInFlight || operationLock) return;
     await preview({ auto: true });
 }
 
@@ -1479,6 +1498,7 @@ if (switchAccountButton) {
 
 syncButton.addEventListener("click", () => runSync("chosen"));
 syncAllButton.addEventListener("click", () => runSync("all"));
+if (refreshButton) refreshButton.addEventListener("click", () => { void refreshChecks(); });
 searchInput.addEventListener("input", () => { renderRepos(); saveDashboardSnapshot(); });
 if (filterTrigger && filterMenu) {
     filterTrigger.addEventListener("click", () => {

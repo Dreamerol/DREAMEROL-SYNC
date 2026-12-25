@@ -15,11 +15,32 @@ class ForkSynchronizer:
             "unavailable_forks": 0,
         }
 
-    def get_forks(self):
-        """Find valid forks belonging to the authenticated account."""
+    @staticmethod
+    def _is_account_wide_error(error):
+        """Tell token and rate-limit failures from ones limited to a single fork."""
+        response = getattr(error, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if status_code in (401, 429):
+            return True
+        if status_code != 403:
+            return False
+        headers = getattr(response, "headers", None)
+        if hasattr(headers, "get") and str(headers.get("X-RateLimit-Remaining")) == "0":
+            return True
+        return "rate limit" in ForkSynchronizer._github_error_details(error).lower()
+
+    def get_forks(self, names=None):
+        """Find valid forks belonging to the authenticated account.
+
+        Pass ``names`` to load details only for those repositories; each fork
+        costs one extra GitHub request. A fork whose details GitHub refuses to
+        return is kept with a ``discovery_error`` so it is reported on its own
+        instead of failing the whole list.
+        """
         repositories = self.github.list_repositories()
         if not isinstance(repositories, list):
             raise ValueError("Invalid repository list returned by GitHub.")
+        wanted = None if names is None else set(names)
 
         owned_repositories = len(repositories)
         fork_candidates = sum(
@@ -30,6 +51,8 @@ class ForkSynchronizer:
         forks = []
         for repository in repositories:
             if not isinstance(repository, dict) or repository.get("fork") is not True:
+                continue
+            if wanted is not None and repository.get("full_name") not in wanted:
                 continue
 
             parent = repository.get("parent")
@@ -53,7 +76,17 @@ class ForkSynchronizer:
                         if status_code == 404:
                             unavailable_forks += 1
                             continue
-                        raise
+                        if self._is_account_wide_error(error):
+                            raise
+                        unavailable_forks += 1
+                        forks.append({
+                            **repository,
+                            "discovery_error": (
+                                "Could not load this fork from GitHub. "
+                                f"{self._github_error_details(error)}"
+                            ),
+                        })
+                        continue
                     if isinstance(details, dict):
                         repository = details
                         parent = repository.get("parent")
@@ -73,7 +106,7 @@ class ForkSynchronizer:
         self.last_diagnostics = {
             "owned_repositories": owned_repositories,
             "fork_candidates": fork_candidates,
-            "valid_forks": len(forks),
+            "valid_forks": sum(1 for fork in forks if "discovery_error" not in fork),
             "unavailable_forks": unavailable_forks,
         }
         return forks
@@ -141,6 +174,8 @@ class ForkSynchronizer:
         upstream_branch = parent.get("default_branch") if isinstance(parent, dict) else None
 
         try:
+            if repo.get("discovery_error"):
+                raise ValueError(repo["discovery_error"])
             if not isinstance(full_name, str) or not full_name.strip():
                 raise ValueError("Missing or invalid repository full_name.")
             full_name = full_name.strip()
@@ -240,6 +275,8 @@ class ForkSynchronizer:
         """Validate fork metadata and compare its branch with its upstream."""
         if not isinstance(repo, dict):
             raise ValueError("Invalid repository data.")
+        if repo.get("discovery_error"):
+            raise ValueError(repo["discovery_error"])
 
         full_name = repo.get("full_name")
         fork_branch = repo.get("default_branch")
@@ -447,7 +484,7 @@ class ForkSynchronizer:
                 }
 
             try:
-                self.github.merge_upstream(full_name, fork_branch)
+                merge = self.github.merge_upstream(full_name, fork_branch)
             except requests.exceptions.Timeout as error:
                 return self._ambiguous_result(
                     repo, "the merge-upstream request timed out", error
@@ -460,6 +497,8 @@ class ForkSynchronizer:
                         repo, f"GitHub returned HTTP {status_code}", error
                     )
                 raise
+            if isinstance(merge, dict) and merge.get("merge_type") == "none":
+                return self._nothing_merged_result(repo)
             return {
                 "repository": full_name,
                 "status": "synced",
@@ -482,6 +521,20 @@ class ForkSynchronizer:
             TypeError,
         ) as error:
             return self._error_result(repo, error)
+
+    def _nothing_merged_result(self, repo):
+        """Report the real state after GitHub accepted a merge but changed nothing."""
+        current = self.preview_fork(repo)
+        if current["status"] != "behind":
+            return current
+        return {
+            **current,
+            "status": "error",
+            "message": (
+                "GitHub reported nothing to merge, but the fork is still "
+                f"{current['behind_by']} upstream commit(s) behind."
+            ),
+        }
 
     def sync_all(self, forks=None, dry_run=False):
         """Process each fork independently so one failure cannot stop others."""
