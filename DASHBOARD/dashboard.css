@@ -421,12 +421,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .hero-sync-button--all .button-icon {
     filter: drop-shadow(0 1px 1px rgba(1, 30, 22, 0.8)) drop-shadow(0 0 3px rgba(1, 40, 30, 0.5));
 }
-.hero-sync-button--all:not(:disabled) .sync-title,
-.hero-sync-button--all:not(:disabled) .button-icon {
-    color: #03281d;
-    filter: none;
-    text-shadow: none;
-}
 .sync-eligible-count {
     width: fit-content;
     margin: 12px auto 0;
@@ -912,7 +906,6 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
     :root[data-theme-guard="on"] .dashboard .repo-upstream a { color: #93c5fd !important; }
     :root[data-theme-guard="on"] .hero-sync-button .button-icon * { color: inherit !important; }
     :root[data-theme-guard="on"] .hero-sync-button > * { color: #FFFFFF !important; }
-    :root[data-theme-guard="on"] .hero-sync-button--all:not(:disabled) > * { color: #03281d !important; }
     :root[data-theme-guard="on"] .hero-sync-button::after {
         background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.02) 60%, transparent 100%) !important;
     }
