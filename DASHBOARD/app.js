@@ -43,6 +43,7 @@ const connectionStatus = el("connection-status");
 const signoutButton = el("signout-button");
 const switchAccountButton = el("switch-account-button");
 const syncButton = el("sync-button");
+const syncButtonTitle = syncButton.querySelector(".sync-title");
 const syncAllButton = el("sync-all-button");
 const syncEligibleCount = el("sync-eligible-count");
 const searchInput = el("repo-search");
@@ -582,6 +583,7 @@ function updateSelectionUI() {
     const checksRunning = previewInFlight || backgroundScanActive;
     const idle = !syncInFlight && !operationLock && !checksRunning && !sessionExpired;
     syncButton.disabled = !idle || selectedSyncable === 0;
+    if (syncButtonTitle) syncButtonTitle.textContent = selectedSyncable > 0 ? `SYNC CHOSEN (${selectedSyncable})` : "SYNC CHOSEN";
     syncAllButton.disabled = !idle || syncable.length === 0;
     if (refreshButton) refreshButton.disabled = !idle || !currentAccount;
     if (syncEligibleCount) {
@@ -764,7 +766,18 @@ function renderRepos() {
         }
         const upstream = document.createElement("span");
         upstream.className = "repo-meta repo-upstream";
-        upstream.textContent = getUpstreamLabel(repo) || "—";
+        const upstreamName = getUpstreamLabel(repo);
+        if (/^[\w.-]+\/[\w.-]+$/.test(upstreamName)) {
+            const link = document.createElement("a");
+            link.href = `https://github.com/${upstreamName}`;
+            // Same tab, so the browser's Back button returns here; a new tab only while a sync is running.
+            link.addEventListener("click", () => { link.target = syncInFlight || operationLock ? "_blank" : ""; });
+            link.rel = "noopener noreferrer";
+            link.textContent = upstreamName;
+            upstream.appendChild(link);
+        } else {
+            upstream.textContent = upstreamName || "—";
+        }
         const syncInfo = document.createElement("span");
         syncInfo.className = "repo-meta repo-last-sync";
         syncInfo.textContent = formatLastSync(repo.last_successful_sync);

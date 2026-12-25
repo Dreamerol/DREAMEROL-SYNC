@@ -195,3 +195,12 @@ def test_damaged_history_is_kept_aside_before_starting_a_new_one(tmp_path, conte
     assert list(store.get_map("me")) == ["me/a"]
     backups = list(tmp_path.glob("h.json.corrupt-*"))
     assert [backup.read_bytes() for backup in backups] == [content]
+
+
+def test_fork_list_includes_the_upstream_repository(client, use_github):
+    use_github(FakeGitHub(count=2, broken={"me/r1": http_error(451)}))
+
+    results = post_sync(client, dry_run=True, mode="list").json()["results"]
+
+    assert results[0]["upstream_full_name"] == "up/repo"
+    assert "upstream_full_name" not in results[1]
