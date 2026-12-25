@@ -360,7 +360,7 @@ function applyOperation(raw, options = {}) {
             ? operationCountsAfter(next.countsBefore, next.summary, next.results, next.createdAt)
             : null;
         operationStatusText = next.countsBefore
-            ? `Last sync result: ${next.summary.success} synchronized, ${next.summary.failed} failed. Fresh checks continue.`
+            ? `Last sync result: ${next.summary.success} synchronized, ${next.summary.failed} failed.`
             : "";
     }
     if (persist) saveLastOperation(lastOperation);
@@ -1382,7 +1382,7 @@ async function runSync(mode) {
             return;
         }
         await restoreAuthoritativeOperation(gen);
-        setStatus(`${historySummary}. Background checks continue.`, summary.failed > 0 ? "error" : "success");
+        setStatus(`${historySummary}.`, summary.failed > 0 ? "error" : "success");
     } catch (e) {
         if (!isCurrent(gen)) return;
         if (e && e.status === 401) { window.location.assign(WELCOME_URL); return; }
