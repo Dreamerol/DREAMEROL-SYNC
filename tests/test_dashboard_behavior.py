@@ -142,3 +142,12 @@ def test_sync_result_is_kept_when_history_could_not_be_saved():
     assert out["status"] == "UP TO DATE"
     assert "1 synchronized" in out["message"]
     assert "history file could not be saved" in out["message"]
+
+
+def test_status_after_sync_does_not_claim_that_checks_are_running():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({'me/a': 1}));
+        await page.syncAll();
+        console.log(JSON.stringify(page.byId('status-message').textContent));
+    """)
+    assert out == "SYNC ALL: 1 synchronized, 0 skipped, 0 failed, 0 need attention."

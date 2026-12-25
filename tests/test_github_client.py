@@ -298,3 +298,28 @@ def test_fork_client_does_not_retry_post_5xx(fork_sync_client, monkeypatch):
 
     assert fork_sync_client.session.request.call_count == 1
     assert sleeps == []
+
+
+@pytest.mark.parametrize("method", ["compare_upstream", "compare_upstream_diagnostic"])
+def test_compare_escapes_special_characters_in_branch_names(method):
+    client = ForkGitHubClient("test-token")
+    sent = []
+
+    def send(request, **_):
+        sent.append(request.url)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"ahead_by": 0, "behind_by": 1}'
+        return response
+
+    client.session.send = send
+    getattr(client, method)(
+        fork_full_name="me/demo",
+        upstream_full_name="up/demo",
+        upstream_branch="rel#1",
+        fork_branch="feature/50%?",
+    )
+
+    assert sent == [
+        "https://api.github.com/repos/me/demo/compare/up:rel%231...me:feature/50%25%3F"
+    ]
