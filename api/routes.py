@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 
@@ -13,11 +14,12 @@ from api.auth import (
     WebAuthError,
     WebAuthManager,
 )
-from api.sync_history import SyncHistoryStore
+from api.sync_history import SyncHistoryStore, _now_iso
 from fork_sync.github import GitHubClient
 from fork_sync.synchronizer import ForkSynchronizer
 
 router = APIRouter(prefix="/api", tags=["sync"])
+logger = logging.getLogger(__name__)
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -74,6 +76,7 @@ class SyncResponse(BaseModel):
     results: list[SyncResult]
     diagnostics: dict | None = None
     operation_id: str | None = None
+    history_saved: bool = True
 
     @model_serializer
     def serialize_response(self) -> dict:
@@ -85,6 +88,8 @@ class SyncResponse(BaseModel):
         }
         if self.operation_id:
             data["operation_id"] = self.operation_id
+        if not self.history_saved:
+            data["history_saved"] = False
         return data
 
 
@@ -170,6 +175,43 @@ def _github_http_status(error: RequestException) -> int | None:
     return status if isinstance(status, int) else None
 
 
+def _github_error_response(
+    error: RequestException,
+    manager: WebAuthManager,
+    session_id: str | None,
+    *,
+    discovery: bool = False,
+) -> JSONResponse:
+    """Map a GitHub failure to an API response; a rejected token ends the session."""
+    status = _github_http_status(error)
+    if status == 401:
+        if session_id:
+            manager.logout(session_id)
+        error_response = JSONResponse(
+            status_code=401,
+            content={
+                "state": "REAUTH_REQUIRED",
+                "detail": "The GitHub token is invalid.",
+            },
+        )
+        error_response.delete_cookie(SESSION_COOKIE, path="/")
+        return error_response
+    if discovery:
+        return JSONResponse(
+            status_code=502,
+            content={"detail": _github_discovery_error(error)},
+        )
+    if status == 403:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "The GitHub token does not have sufficient permissions."},
+        )
+    return JSONResponse(
+        status_code=502,
+        content={"detail": "Could not reach GitHub."},
+    )
+
+
 @router.post("/auth/start", response_model=AuthStartResponse)
 def start_web_authentication(
     request: Request,
@@ -252,33 +294,7 @@ def sync_repositories(
     )
 
     def _github_error(error: RequestException, *, discovery: bool = False) -> JSONResponse:
-        status = _github_http_status(error)
-        if status == 401:
-            if session_id:
-                manager.logout(session_id)
-            error_response = JSONResponse(
-                status_code=401,
-                content={
-                    "state": "REAUTH_REQUIRED",
-                    "detail": "The GitHub token is invalid.",
-                },
-            )
-            error_response.delete_cookie(SESSION_COOKIE, path="/")
-            return error_response
-        if discovery:
-            return JSONResponse(
-                status_code=502,
-                content={"detail": _github_discovery_error(error)},
-            )
-        if status == 403:
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "The GitHub token does not have sufficient permissions."},
-            )
-        return JSONResponse(
-            status_code=502,
-            content={"detail": "Could not reach GitHub."},
-        )
+        return _github_error_response(error, manager, session_id, discovery=discovery)
 
     if not request.dry_run:
         if request.confirmation != "SYNC":
@@ -340,6 +356,7 @@ def sync_repositories(
 
         synchronizer = ForkSynchronizer(client)
         diagnostics = None
+        history_saved = True
         if request.dry_run:
             if request.mode == "list":
                 try:
@@ -369,7 +386,9 @@ def sync_repositories(
                 if len(set(request.repositories)) != len(request.repositories):
                     raise HTTPException(status_code=400, detail="Duplicate repositories were selected.")
                 try:
-                    current_forks = _dedupe_forks_by_name(synchronizer.get_forks())
+                    current_forks = _dedupe_forks_by_name(
+                        synchronizer.get_forks(request.repositories)
+                    )
                 except RequestException as error:
                     return _github_error(error, discovery=True)
                 forks_by_name = {
@@ -403,7 +422,9 @@ def sync_repositories(
                 results = _dedupe_results_by_repository(synchronizer.preview_all())
         else:
             try:
-                current_forks = _dedupe_forks_by_name(synchronizer.get_forks())
+                current_forks = _dedupe_forks_by_name(
+                    synchronizer.get_forks(request.repositories)
+                )
             except RequestException as error:
                 return _github_error(error, discovery=True)
 
@@ -450,18 +471,29 @@ def sync_repositories(
                     results.append(preview)
 
             # Persist timestamp only after an actually successful synchronization.
-            for result in results:
-                if result.get("status") == "synced":
-                    sync_history.record_success(account, result["repository"])
-            if operation_id:
-                sync_history.record_operation(
-                    account,
-                    operation_id,
-                    results,
-                    targets=request.repositories,
-                )
+            # The forks are already updated on GitHub here, so a history file that
+            # cannot be written must not turn the result into a failed request.
+            try:
+                for result in results:
+                    if result.get("status") == "synced":
+                        sync_history.record_success(account, result["repository"])
+                if operation_id:
+                    sync_history.record_operation(
+                        account,
+                        operation_id,
+                        results,
+                        targets=request.repositories,
+                    )
+            except OSError:
+                logger.exception("Could not save the sync history.")
+                history_saved = False
 
         last_map = sync_history.get_map(account)
+        if not history_saved:
+            synced_at = _now_iso()
+            for result in results:
+                if result.get("status") == "synced":
+                    last_map[result["repository"]] = synced_at
         enriched = []
         for result in results:
             item = dict(result)
@@ -478,6 +510,7 @@ def sync_repositories(
             results=enriched,
             diagnostics=diagnostics,
             operation_id=operation_id,
+            history_saved=history_saved,
         )
     except RequestException as error:
         return _github_error(error)
@@ -502,7 +535,7 @@ def read_sync_history(
         try:
             user = client.get_authenticated_user()
         except RequestException as error:
-            return _github_error(error)
+            return _github_error_response(error, manager, session_id)
         finally:
             client.session.close()
         account = user.get("login") if isinstance(user, dict) else None
@@ -542,21 +575,7 @@ def debug_compare_forks(
     )
 
     def _gh_err(error: RequestException, *, discovery: bool = False) -> JSONResponse:
-        status = _github_http_status(error)
-        if status == 401:
-            if session_id:
-                manager.logout(session_id)
-            error_response = JSONResponse(
-                status_code=401,
-                content={"state": "REAUTH_REQUIRED", "detail": "The GitHub token is invalid."},
-            )
-            error_response.delete_cookie(SESSION_COOKIE, path="/")
-            return error_response
-        if discovery:
-            return JSONResponse(status_code=502, content={"detail": _github_discovery_error(error)})
-        if status == 403:
-            return JSONResponse(status_code=403, content={"detail": "The GitHub token does not have sufficient permissions."})
-        return JSONResponse(status_code=502, content={"detail": "Could not reach GitHub."})
+        return _github_error_response(error, manager, session_id, discovery=discovery)
 
     client = GitHubClient(token.strip())
     try:
