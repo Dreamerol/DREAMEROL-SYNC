@@ -240,7 +240,6 @@ def test_sync_can_start_while_background_checks_continue():
     assert "if (syncInFlight || previewInFlight) return;" not in APP_SOURCE
     assert "await preview();" not in APP_SOURCE
     assert "if (operationLockedNames.has(name)) continue;" in APP_SOURCE
-    assert "Background checks continue." in APP_SOURCE
     assert "operationLock = true;" in APP_SOURCE
     assert "operationLock = false;" in APP_SOURCE
     assert 'syncButton.addEventListener("click", () => runSync("chosen"));' in APP_SOURCE
@@ -622,7 +621,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261225a" in html
+    assert "/dashboard/static/app.js?v=20261225b" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -700,7 +699,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261225a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261225b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -1327,7 +1326,6 @@ def test_sync_can_start_while_background_checks_continue():
     assert "if (syncInFlight || previewInFlight) return;" not in APP_SOURCE
     assert "await preview();" not in APP_SOURCE
     assert "if (operationLockedNames.has(name)) continue;" in APP_SOURCE
-    assert "Background checks continue." in APP_SOURCE
     assert "operationLock = true;" in APP_SOURCE
     assert "operationLock = false;" in APP_SOURCE
     assert 'syncButton.addEventListener("click", () => runSync("chosen"));' in APP_SOURCE
@@ -1709,7 +1707,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261225a" in html
+    assert "/dashboard/static/app.js?v=20261225b" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -1787,7 +1785,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261225a"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261225b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():

@@ -51,3 +51,26 @@ def test_add_and_list_account_actions_are_mutually_exclusive():
 
     with pytest.raises(SystemExit):
         main.build_parser().parse_args(["--add-account", "--list-accounts"])
+
+
+def test_exit_code_reports_every_unconfirmed_sync(monkeypatch):
+    from unittest.mock import Mock
+
+    github = Mock()
+    github.get_authenticated_user.return_value = {"login": "me"}
+    synchronizer = Mock()
+    synchronizer.get_forks.return_value = [{"full_name": "me/demo"}]
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main, "AccountManager", Mock())
+    monkeypatch.setattr(main, "_get_github_client", lambda args, accounts: github)
+    monkeypatch.setattr(main, "ForkSynchronizer", lambda client: synchronizer)
+    monkeypatch.setattr(main, "confirm_synchronization", lambda forks: True)
+
+    exit_codes = {}
+    for status in ("synced", "up-to-date", "error", "conflict", "ambiguous"):
+        synchronizer.sync_all.return_value = [{"repository": "me/demo", "status": status}]
+        exit_codes[status] = main.main([])
+
+    assert exit_codes == {
+        "synced": 0, "up-to-date": 0, "error": 1, "conflict": 1, "ambiguous": 1,
+    }
