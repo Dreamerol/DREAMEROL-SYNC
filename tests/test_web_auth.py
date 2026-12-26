@@ -269,7 +269,7 @@ def test_start_generates_distinct_session_ids():
 
 
 class FakeManager:
-    ttl_seconds = 600
+    cookie_seconds = 600
 
     def __init__(self):
         self.start_result = (

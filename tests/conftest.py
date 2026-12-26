@@ -1,5 +1,13 @@
+import os
+
+import keyring
 import requests.sessions
 import pytest
+from keyring.backends.fail import Keyring as NoKeyring
+
+# Tests must never read or change the sign-ins saved on this computer.
+keyring.set_keyring(NoKeyring())
+os.environ["REMEMBER_SIGN_IN"] = ""
 
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

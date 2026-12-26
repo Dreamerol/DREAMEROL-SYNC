@@ -68,6 +68,7 @@ Browser ──► /api/* (8001) ──► WebAuthManager ──► Broker /auth/
 | `api/routes.py` | `/api/auth/*`, `/api/sync`, `/api/history`, `/api/debug/compare-forks` | Web API contract and server-side revalidation |
 | `api/auth.py` | `WebAuthManager`, `SESSION_COOKIE` | Server-side sessions, cookie, credential lifetime |
 | `api/active_sync.py` | `ActiveSyncs` | Running live sync per account, kept in memory |
+| `api/remembered_sign_in.py` | `RememberedSignIn` | Last web sign-in in the OS keyring, for restarts |
 | `api/sync_history.py` | `SyncHistoryStore` | Atomic JSON persistence of last sync and operations |
 | `web/` | `index.html`, `style.css`, `app.js`, `theme_guard.js` integration | Welcome/sign-in page |
 | `DASHBOARD/` | `index.html`, `app.js`, `utils.js`, `dashboard.css`, `theme_guard.js` | Fork dashboard, counters, selection, preflight, sync actions |
@@ -99,6 +100,7 @@ Copy `.env.example` to `.env` in the project root. `.env` is Git-ignored; never 
 | `BROKER_URL` | `http://127.0.0.1:8000` | CLI and web Broker base URL |
 | `BROKER_DASHBOARD_URL` | none | Optional redirect after callback |
 | `COOKIE_SECURE` | `auto` | `auto` (scheme-based), `true` or `false` |
+| `REMEMBER_SIGN_IN` | `true` with `start.py`, otherwise off | Keep the last web sign-in in the OS keyring for about 7 days |
 | `BROKER_RATE_LIMIT_ENABLED` | `true` | Enable in-memory rate limits |
 | `BROKER_RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window |
 | `BROKER_RATE_LIMIT_START_PER_IP` / `_CALLBACK_PER_IP` / `_POLL_PER_IP` / `_ACK_PER_IP` | `60` / `120` / `240` / `60` | Per-IP limits |
@@ -246,7 +248,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 
 ### 6.4 Session implementation (`api/auth.py`)
 
-`WebAuthManager` uses random session IDs and a 600-second TTL, extends sessions on activity, and keeps credentials server-side. The browser receives only the `dreamerol_session` cookie (`HttpOnly`, `SameSite=Lax`, `COOKIE_SECURE` controlling `Secure`). All `/api/` responses use `Cache-Control: no-store`; state-changing `/api/` POSTs are checked against `Origin`/`Referer` (`api/app.py`). There is no manual PAT form on the welcome page; browser users sign in through the Broker.
+`WebAuthManager` uses random session IDs and a 600-second TTL, extends sessions on activity, and keeps credentials server-side. With `REMEMBER_SIGN_IN`, `api/remembered_sign_in.py` keeps the last sign-in in the OS keyring for about 7 days, tied to a hash of the session ID. The browser receives only the `dreamerol_session` cookie (`HttpOnly`, `SameSite=Lax`, `COOKIE_SECURE` controlling `Secure`). All `/api/` responses use `Cache-Control: no-store`; state-changing `/api/` POSTs are checked against `Origin`/`Referer` (`api/app.py`). There is no manual PAT form on the welcome page; browser users sign in through the Broker.
 
 ---
 
@@ -356,6 +358,7 @@ python -m pytest -q -p no:cacheprovider
 | `tests/test_github_client.py` | 17 | REST pagination, retries, merge-upstream request |
 | `tests/test_rate_limit.py` | 23 | Per-IP/per-transaction limits, trusted-proxy parsing |
 | `tests/test_active_sync.py` | 5 | Running sync progress, one sync per account, cleanup after errors |
+| `tests/test_remembered_sign_in.py` | 17 | Sign-in after a restart, sign-out, expiry, missing keyring |
 | `tests/test_sync_history.py` | 6 | Atomic JSON persistence, per-account history |
 | `tests/test_synchronizer.py` | 19 | Discovery, comparison, status derivation, merge safety |
 | `tests/test_web_auth.py` | 35 | Sessions, cookie, 401/403 handling, CSRF and headers |

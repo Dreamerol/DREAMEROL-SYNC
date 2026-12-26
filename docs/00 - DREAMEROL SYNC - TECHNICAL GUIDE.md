@@ -577,13 +577,15 @@ The dashboard reads `BROKER_URL` from `.env` (default: `http://127.0.0.1:8000`).
 
 The dashboard creates a server-side session, opens the Broker-generated GitHub authorization URL, and polls `/api/auth/status`. The API validates the returned credential with GitHub, keeps it in server memory, and acknowledges the Broker only after successful validation. The browser receives only an `HttpOnly`, `SameSite=Lax` session cookie; the GitHub token is never returned to browser JavaScript and is not read from the saved-account keyring.
 
+`python start.py` also keeps the last web sign-in in the system keyring (service `DreamerolSyncWeb`), so it survives a restart. It is kept for about 7 days after the last use, only for the browser that signed in; the browser's session ID is stored as a hash. Signing out, switching accounts or a token rejected by GitHub deletes it. Without a working keyring the sign-in lives in memory only. Set `REMEMBER_SIGN_IN=false` in `.env` to turn this off and delete the kept sign-in.
+
 All `/api/` responses use `Cache-Control: no-store`, and state-changing endpoints accept only `POST`. If the dashboard runs behind an HTTPS reverse proxy or tunnel, start Uvicorn with `--proxy-headers` and the proxy address in `--forwarded-allow-ips` so the session cookie is marked `Secure`.
 
 The welcome page does not provide a manual personal-access-token form; browser users must sign in through the Auth Broker.
 
 The dashboard shows fork-only counters — `TOTAL FORKS`, `UP TO DATE`, `TO BE SYNCED` and `UNSYNCABLE` — and synchronizes only forks shown as `behind`, after an explicit `SYNC` confirmation.
 
-> Web sessions and credentials are stored in process memory for 10 minutes, are lost when the API restarts, and are not shared between multiple workers. Run a single API worker, or add shared session storage before scaling horizontally.
+> When the API is started directly with Uvicorn, web sessions and credentials are stored in process memory for 10 minutes, are lost when the API restarts (unless `REMEMBER_SIGN_IN=true`), and are not shared between multiple workers. Run a single API worker, or add shared session storage before scaling horizontally.
 
 ### 🧪 One-command local smoke test (Windows)
 

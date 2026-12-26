@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+from api.remembered_sign_in import REMEMBER_SECONDS, RememberedSignIn
 from auth_broker.client import (
     DEFAULT_BROKER_URL,
     BrokerAuthClient,
@@ -56,6 +57,7 @@ class WebAuthManager:
         clock: Callable[[], float] = time.monotonic,
         broker_client_factory: Callable[[str], BrokerAuthClient] = BrokerAuthClient,
         github_client_factory: Callable[[str], GitHubClient] = GitHubClient,
+        remembered: RememberedSignIn | None = None,
     ) -> None:
         if (
             isinstance(ttl_seconds, bool)
@@ -69,12 +71,18 @@ class WebAuthManager:
         self._clock = clock
         self._broker_client_factory = broker_client_factory
         self._github_client_factory = github_client_factory
+        self._remembered = remembered
         self._lock = threading.RLock()
         self._sessions: dict[str, _Session] = {}
 
     @property
     def ttl_seconds(self) -> float:
         return self._ttl_seconds
+
+    @property
+    def cookie_seconds(self) -> float:
+        """How long the browser keeps the session cookie."""
+        return REMEMBER_SECONDS if self._remembered is not None else self._ttl_seconds
 
     def start(self) -> tuple[str, str]:
         """Create a Broker transaction and a matching server-side session."""
@@ -143,6 +151,9 @@ class WebAuthManager:
             session.state = AUTHENTICATED
             polling_secret = session.polling_secret
             session.polling_secret = ""
+            # Not after a sign-out that happened while GitHub was answering.
+            if self._remembered is not None and self._sessions.get(session_id) is session:
+                self._remembered.save(session_id, session.access_token, account, avatar_url)
 
         if polling_secret:
             self._acknowledge(session.broker_url, session.transaction_id, polling_secret)
@@ -155,8 +166,7 @@ class WebAuthManager:
             return None
         now = self._clock()
         with self._lock:
-            self._cleanup_locked(now)
-            session = self._sessions.get(session_id)
+            session = self._find_locked(session_id, now)
             if session is None:
                 return None
             session.expires_at = now + self._ttl_seconds
@@ -168,8 +178,7 @@ class WebAuthManager:
             return None
         now = self._clock()
         with self._lock:
-            self._cleanup_locked(now)
-            session = self._sessions.get(session_id)
+            session = self._find_locked(session_id, now)
             if (
                 session is None
                 or session.state != AUTHENTICATED
@@ -180,19 +189,38 @@ class WebAuthManager:
             return session.access_token, session.account
 
     def logout(self, session_id: str | None) -> None:
-        """Discard a browser session and its in-memory credential."""
+        """Discard a browser session and its stored credential."""
         if not session_id:
             return
         with self._lock:
             self._sessions.pop(session_id, None)
+            if self._remembered is not None:
+                self._remembered.forget(session_id)
+
+    def _find_locked(self, session_id: str, now: float) -> _Session | None:
+        """Return the live session, or bring back the remembered one."""
+        self._cleanup_locked(now)
+        remembered = None if self._remembered is None else self._remembered.find(session_id)
+        session = self._sessions.get(session_id)
+        if session is None and remembered is not None:
+            session = self._sessions[session_id] = _Session(
+                transaction_id="",
+                polling_secret="",
+                broker_url=self._broker_url,
+                expires_at=now + self._ttl_seconds,
+                state=AUTHENTICATED,
+                access_token=remembered.access_token,
+                account=remembered.account,
+                avatar_url=remembered.avatar_url,
+            )
+        return session
 
     def _get_session(self, session_id: str | None) -> _Session:
         if not session_id:
             raise UnknownSession("No web authentication session was found.")
         now = self._clock()
         with self._lock:
-            self._cleanup_locked(now)
-            session = self._sessions.get(session_id)
+            session = self._find_locked(session_id, now)
             if session is None:
                 raise UnknownSession("The web authentication session has expired.")
             session.expires_at = now + self._ttl_seconds

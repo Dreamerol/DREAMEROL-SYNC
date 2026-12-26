@@ -143,7 +143,7 @@ def _set_session_cookie(
     response.set_cookie(
         SESSION_COOKIE,
         session_id,
-        max_age=max(1, int(manager.ttl_seconds)),
+        max_age=max(1, int(manager.cookie_seconds)),
         httponly=True,
         samesite="lax",
         secure=_cookie_secure(request),
