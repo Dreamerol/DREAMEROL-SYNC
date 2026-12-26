@@ -67,6 +67,7 @@ Browser ──► /api/* (8001) ──► WebAuthManager ──► Broker /auth/
 | `auth_broker/config.py` / `rate_limit.py` | `BrokerConfig`, `RateLimitConfig`, `InMemoryRateLimiter`, `get_client_ip()` | Configuration validation, trusted proxies, per-IP/per-transaction limits |
 | `api/routes.py` | `/api/auth/*`, `/api/sync`, `/api/history`, `/api/debug/compare-forks` | Web API contract and server-side revalidation |
 | `api/auth.py` | `WebAuthManager`, `SESSION_COOKIE` | Server-side sessions, cookie, credential lifetime |
+| `api/active_sync.py` | `ActiveSyncs` | Running live sync per account, kept in memory |
 | `api/sync_history.py` | `SyncHistoryStore` | Atomic JSON persistence of last sync and operations |
 | `web/` | `index.html`, `style.css`, `app.js`, `theme_guard.js` integration | Welcome/sign-in page |
 | `DASHBOARD/` | `index.html`, `app.js`, `utils.js`, `dashboard.css`, `theme_guard.js` | Fork dashboard, counters, selection, preflight, sync actions |
@@ -224,7 +225,7 @@ Error messages include HTTP status, GitHub `message`, `errors` and `documentatio
 | POST | `/api/auth/logout` | Discard session |
 | POST | `/api/auth/switch` | Logout for a different GitHub account |
 | POST | `/api/sync` | Preview or confirmed live sync |
-| GET | `/api/history` | Persisted per-account results |
+| GET | `/api/history` | Persisted per-account results and the running sync (`active_sync`) |
 | POST | `/api/debug/compare-forks` | Read-only compare diagnostics, max 20 repositories |
 
 ### 6.2 `/api/sync` contract and safety gates
@@ -299,6 +300,8 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 
 ## 9. Persistence
 
+A running live sync is kept in memory (`api/active_sync.py`), one per account; a second one gets `409`. `/api/history` returns it as `active_sync` with `operation_id`, `started_at`, `total` and `processed`. After a page reload the dashboard polls it and then shows the saved result. It is cleared only after the history is written.
+
 Implementation: `api/sync_history.py`.
 
 Default store: `data/sync_history.json` (Git-ignored). Schema:
@@ -352,6 +355,7 @@ python -m pytest -q -p no:cacheprovider
 | `tests/test_dashboard_workflow.py` | 41 | Welcome/dashboard DOM workflow, theme guard, cache-bust, simulated profiles |
 | `tests/test_github_client.py` | 17 | REST pagination, retries, merge-upstream request |
 | `tests/test_rate_limit.py` | 23 | Per-IP/per-transaction limits, trusted-proxy parsing |
+| `tests/test_active_sync.py` | 5 | Running sync progress, one sync per account, cleanup after errors |
 | `tests/test_sync_history.py` | 6 | Atomic JSON persistence, per-account history |
 | `tests/test_synchronizer.py` | 19 | Discovery, comparison, status derivation, merge safety |
 | `tests/test_web_auth.py` | 35 | Sessions, cookie, 401/403 handling, CSRF and headers |

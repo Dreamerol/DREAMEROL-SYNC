@@ -66,8 +66,16 @@ def test_refresh_button_rechecks_all_forks_even_after_a_sync():
 
 def test_retry_check_works_after_a_failed_sync():
     out = run_dashboard("""
-        const page = await openDashboard(fakeApi({'me/a': 2}, {merge: () => 'HTTP 422: workflow scope missing'}));
+        const api = fakeApi({'me/a': 2}, {merge: () => 'HTTP 422: workflow scope missing'});
+        let synced = false;
+        let down = true;
+        const page = await openDashboard((url, body) => {
+            if (synced && down && body && body.dry_run) return {status: 502, data: {detail: 'Could not reach GitHub.'}};
+            if (body && body.dry_run === false) synced = true;
+            return api(url, body);
+        });
         await page.syncAll();
+        down = false;
         const failed = {status: page.status('me/a'), text: page.text('me/a'), retry: page.hasRetry('me/a')};
         await page.retry('me/a');
         console.log(JSON.stringify({
@@ -81,6 +89,36 @@ def test_retry_check_works_after_a_failed_sync():
     assert out["failed"]["retry"] is True
     assert out["after"] == "READY TO SYNC"
     assert out["canSync"] is True
+
+
+def test_fork_whose_sync_failed_stays_in_the_counters_also_after_a_reload():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 2, 'me/b': 0}, {merge: () => 'HTTP 422: workflow scope missing'});
+        let release = null;
+        const slowList = (url, body) => (release && body && body.mode === 'list'
+            ? new Promise((resolve) => { release = () => resolve(api(url, body)); })
+            : api(url, body));
+        const counters = (page) => ['stat-total', 'stat-up-to-date', 'stat-to-be-synced', 'stat-unsyncable'].map((id) => page.byId(id).textContent);
+        const first = await openDashboard(slowList);
+        await first.syncAll();
+        const failed = {counters: counters(first), status: first.status('me/a'), text: first.text('me/a'),
+            message: first.byId('status-message').textContent, canSync: !first.byId('sync-all-button').disabled};
+        first.leave();
+        release = () => {};
+        const page = await openDashboard(slowList);
+        const loading = {counters: counters(page), message: page.byId('status-message').textContent};
+        release();
+        await page.settle();
+        console.log(JSON.stringify({failed, loading, done: counters(page)}));
+    """)
+    assert out["failed"]["counters"] == ["2", "1", "1", "0"]
+    assert out["failed"]["status"] == "READY TO SYNC"
+    assert "Last sync failed: HTTP 422: workflow scope missing" in out["failed"]["text"]
+    assert out["failed"]["message"] == "SYNC ALL: 0 synchronized, 0 skipped, 1 failed, 1 need attention."
+    assert out["failed"]["canSync"] is True
+    assert out["loading"]["message"].startswith("Loading fork list")
+    assert out["loading"]["counters"] == ["2", "1", "1", "0"]
+    assert out["done"] == ["2", "1", "1", "0"]
 
 
 def test_failed_check_shows_its_reason_and_can_be_retried():
@@ -217,3 +255,153 @@ def test_upstream_link_uses_the_same_tab_except_during_a_sync():
         console.log(JSON.stringify({idle, syncing, after: target()}));
     """)
     assert out == {"idle": "", "syncing": "_blank", "after": ""}
+
+
+# A server that is still working on a sync: `running` is what /api/history reports.
+RUNNING_SYNC = """
+    const forks = {'me/a': 1, 'me/b': 1, 'me/c': 0};
+    const api = fakeApi(forks);
+    const server = {running: null, operations: [], down: false};
+    const withSync = (url, body) => {
+        if (url !== '/api/history') return api(url, body);
+        if (server.down) throw new TypeError('Failed to fetch');
+        return {data: {account: 'me', last_successful_sync: {}, operations: server.operations, active_sync: server.running}};
+    };
+    const start = (processed) => { server.running = {operation_id: 'op-9', total: 2, processed}; };
+    const finish = () => {
+        forks['me/a'] = 0; forks['me/b'] = 0;
+        const results = ['me/a', 'me/b'].map((repository) => ({repository, status: 'synced', message: 'Synced.'}));
+        server.operations = [{operation_id: 'op-9', created_at: '2026-12-26T12:00:00Z', targets: ['me/a', 'me/b'], results,
+            summary: {success: 2, skipped: 0, failed: 0, manual: 0}}];
+        server.running = null;
+    };
+    const buttons = ['sync-button', 'sync-all-button', 'refresh-button', 'signout-button', 'switch-account-button'];
+    const locked = (page) => buttons.every((id) => page.byId(id).disabled);
+    const message = (page) => page.byId('status-message').textContent;
+    const count = (page) => page.byId('sync-progress-count').textContent;
+"""
+
+
+def test_reload_during_a_sync_keeps_showing_it_until_the_result_arrives():
+    out = run_dashboard(RUNNING_SYNC + """
+        const first = await openDashboard(withSync);
+        first.leave();
+        start(0);
+        const page = await openDashboard(withSync);
+        await page.until(() => count(page) === '0 / 2');
+        const early = {locked: locked(page), panel: !page.byId('sync-progress').hidden, message: message(page), rows: page.status('me/a')};
+        start(1);
+        await page.until(() => count(page) === '1 / 2');
+        const middle = {locked: locked(page), checks: page.calls.filter((c) => c.url === '/api/sync').length};
+        finish();
+        await page.until(() => message(page).startsWith('Check complete'));
+        await page.settle();
+        console.log(JSON.stringify({early, middle, after: {
+            panel: !page.byId('sync-progress').hidden, message: message(page), a: page.status('me/a'),
+            history: page.byId('sync-history').textContent, signout: page.byId('signout-button').disabled,
+            live: page.calls.filter((c) => c.body && c.body.dry_run === false).length,
+        }}));
+    """)
+    assert out["early"]["locked"] is True
+    assert out["early"]["panel"] is True
+    assert out["early"]["message"].startswith("SYNC IN PROGRESS... 0 of 2")
+    assert out["early"]["rows"] == "READY TO SYNC"
+    assert out["middle"] == {"locked": True, "checks": 0}
+    after = out["after"]
+    assert after["panel"] is False
+    assert after["message"] == "Check complete: 3 forks checked. Last sync result: 2 synchronized, 0 failed."
+    assert after["a"] == "UP TO DATE"
+    assert "me/a: synced" in after["history"]
+    assert after["signout"] is False
+    assert after["live"] == 0
+
+
+def test_following_a_sync_survives_a_lost_connection():
+    out = run_dashboard(RUNNING_SYNC + """
+        start(1);
+        const page = await openDashboard(withSync);
+        server.down = true;
+        await page.until(() => message(page).startsWith('Could not reach the server'));
+        const offline = locked(page);
+        finish();
+        server.down = false;
+        await page.until(() => message(page).startsWith('Check complete'));
+        console.log(JSON.stringify({offline, message: message(page)}));
+    """)
+    assert out["offline"] is True
+    assert "2 synchronized, 0 failed" in out["message"]
+
+
+def test_sync_that_ends_without_a_saved_result_is_explained():
+    out = run_dashboard(RUNNING_SYNC + """
+        start(1);
+        const page = await openDashboard(withSync);
+        server.running = null;
+        await page.until(() => message(page).startsWith('Check complete'));
+        console.log(JSON.stringify(message(page)));
+    """)
+    assert "ended without a saved result" in out
+
+
+def test_reload_during_the_safety_check_says_that_nothing_started():
+    out = run_dashboard(RUNNING_SYNC + """
+        let hold = false;
+        const slow = (url, body) => (hold && body && body.dry_run && body.repositories ? new Promise(() => {}) : withSync(url, body));
+        const first = await openDashboard(slow);
+        hold = true;
+        await first.syncAll();
+        const preparing = message(first);
+        first.leave();
+        hold = false;
+        const page = await openDashboard(slow);
+        await page.until(() => message(page).startsWith('Check complete'));
+        const told = message(page);
+        page.leave();
+        const again = await openDashboard(slow);
+        console.log(JSON.stringify({preparing, told, again: message(again), canSync: !again.byId('sync-all-button').disabled}));
+        process.exit(0);  // The first page still waits for its check.
+    """)
+    assert out["preparing"].startswith("PREPARING SYNC")
+    assert "the synchronization did not start" in out["told"]
+    assert "did not start" not in out["again"]
+    assert out["canSync"] is True
+
+
+def test_second_tab_follows_the_running_sync_instead_of_starting_another():
+    out = run_dashboard(RUNNING_SYNC + """
+        const page = await openDashboard((url, body) => (
+            body && body.dry_run === false
+                ? {status: 409, data: {detail: 'A synchronization is already running for this account.'}}
+                : withSync(url, body)));
+        start(1);
+        await page.syncAll();
+        await page.until(() => count(page) === '1 / 2');
+        const following = locked(page);
+        finish();
+        await page.until(() => message(page).startsWith('Check complete'));
+        console.log(JSON.stringify({following, message: message(page)}));
+    """)
+    assert out["following"] is True
+    assert "2 synchronized, 0 failed" in out["message"]
+
+
+def test_broken_connection_during_a_sync_does_not_report_it_as_failed():
+    out = run_dashboard(RUNNING_SYNC + """
+        let stillRunning = true;
+        const page = await openDashboard((url, body) => {
+            if (!body || body.dry_run !== false) return withSync(url, body);
+            if (stillRunning) start(1);
+            throw new TypeError('Failed to fetch');
+        });
+        await page.syncAll();
+        await page.until(() => count(page) === '1 / 2');
+        const followed = message(page);
+        server.running = null;
+        await page.until(() => message(page).startsWith('Check complete'));
+        stillRunning = false;
+        await page.syncAll();
+        console.log(JSON.stringify({followed, unreachable: message(page), usable: !page.byId('sync-all-button').disabled}));
+    """)
+    assert out["followed"].startswith("SYNC IN PROGRESS")
+    assert out["unreachable"].startswith("Sync failed: Could not reach the server.")
+    assert out["usable"] is True

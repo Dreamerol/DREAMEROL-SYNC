@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from api.active_sync import ActiveSyncs
 from api.auth import WebAuthManager
 from api.routes import router
 from api.sync_history import SyncHistoryStore
@@ -83,6 +84,7 @@ app.state.auth_manager = WebAuthManager(
     os.getenv("BROKER_URL", DEFAULT_BROKER_URL)
 )
 app.state.sync_history = SyncHistoryStore()
+app.state.active_syncs = ActiveSyncs()
 
 
 @app.middleware("http")

@@ -33,6 +33,8 @@ const WELCOME_URL = `${window.location.origin}/?switch=1`;
 const BATCH_CHECK_SIZE = 10;
 const CHECK_TIMEOUT_MS = 20000;
 const PREFLIGHT_TIMEOUT_MS = 60000;
+const SYNC_POLL_MS = 1500;
+const SYNC_PREPARING_KEY_PREFIX = "dreamerol.syncPreparing";
 const LAST_OPERATION_KEY_PREFIX = "dreamerol.lastOperation";
 const SELECTION_KEY_PREFIX = "dreamerol.selection";
 const DASHBOARD_SNAPSHOT_KEY_PREFIX = "dreamerol.dashboardSnapshot.20261128a";
@@ -155,6 +157,7 @@ let snapshotSuppressed = false;
 let authoritativeOperations = [];
 let currentAccount = "";
 let sessionExpired = false;
+let reloadNote = "";
 
 function isCurrent(gen) { return gen === sessionGeneration; }
 
@@ -232,6 +235,27 @@ function loadSelection() {
     } catch {
         return new Set();
     }
+}
+
+function syncPreparingKey(account = currentAccount) {
+    if (typeof account !== "string" || !account.trim()) return "";
+    return `${SYNC_PREPARING_KEY_PREFIX}.${account.trim().toLowerCase()}`;
+}
+
+/** Remember that a sync is being prepared, so a reload can tell that it never started. */
+function markSyncPreparing(preparing) {
+    const key = syncPreparingKey();
+    if (!key) return;
+    try {
+        if (preparing) window.sessionStorage.setItem(key, "1");
+        else window.sessionStorage.removeItem(key);
+    } catch {}
+}
+
+function wasSyncPreparing() {
+    const key = syncPreparingKey();
+    if (!key) return false;
+    try { return window.sessionStorage.getItem(key) === "1"; } catch { return false; }
 }
 
 function dashboardSnapshotKey(account = currentAccount) {
@@ -924,6 +948,7 @@ async function refreshChecks() {
     if (syncInFlight || operationLock || previewInFlight || backgroundScanActive || sessionExpired) return;
     // Fresh GitHub data replaces the rows left by the last sync.
     operationLockedNames = new Set();
+    reloadNote = "";
     if (lastOperation) lastOperation = { ...lastOperation, source: "restored" };
     await preview({ auto: false });
 }
@@ -1032,11 +1057,12 @@ async function runBackgroundChecks(gen, auto = false) {
         const modificationNote = lastOperation
             ? ` Last sync result: ${lastOperation.summary.success} synchronized, ${lastOperation.summary.failed} failed.`
             : " No repositories were modified.";
+        const reloadedNote = reloadNote ? ` ${reloadNote}` : "";
         setStatus(
             checkingIncomplete
-                ? `Check incomplete: ${checkedCount} of ${previewTotal} complete, ${unverified} check(s) unverified; verified counters shown separately.${modificationNote}`
-                : `Check complete: ${counts.total} forks checked.${modificationNote}${dataErrors > 0 ? ` ${dataErrors} data error(s) reported in the summary.` : ""}`,
-            checkingIncomplete || needsAttention ? "warning" : ""
+                ? `Check incomplete: ${checkedCount} of ${previewTotal} complete, ${unverified} check(s) unverified; verified counters shown separately.${modificationNote}${reloadedNote}`
+                : `Check complete: ${counts.total} forks checked.${modificationNote}${dataErrors > 0 ? ` ${dataErrors} data error(s) reported in the summary.` : ""}${reloadedNote}`,
+            checkingIncomplete || needsAttention || reloadedNote ? "warning" : ""
         );
         addHistory({
             summary: `${checkingIncomplete ? "Check incomplete" : (auto ? "Automatic check" : "Check")}: ${checkedCount}/${previewTotal} complete, ${counts.total} forks, ${countSummary}${dataErrors > 0 ? `, ${dataErrors} data error(s)` : ""}`,
@@ -1237,6 +1263,25 @@ async function retryCheck(name) {
     saveDashboardSnapshot();
 }
 
+/** Read the real state of forks whose sync failed, so each one stays in a counter. */
+async function recheckFailedForks(gen, results) {
+    const failures = new Map(results
+        .filter((r) => r && ["error", "conflict", "ambiguous"].includes(r.status))
+        .map((r) => [r.repository, `Last sync failed: ${r.message || "unknown reason"}`]));
+    if (failures.size === 0) return;
+    for (const name of failures.keys()) operationLockedNames.delete(name);
+    await preflightSelected([...failures.keys()]);
+    if (!isCurrent(gen)) return;
+    repositories = repositories.map((repo) => {
+        const message = failures.get(repo.repository);
+        if (!message) return repo;
+        if (isCheckError(repo)) return { ...repo, message, preview_error: message };
+        return repo.status === "behind" ? { ...repo, message } : repo;
+    });
+    updateStats();
+    renderRepos();
+}
+
 let confirmFocusRestore = null;
 
 function closeSyncConfirmModal() {
@@ -1304,6 +1349,8 @@ function requestSyncConfirmation(message, trigger) {
 async function runSync(mode) {
     if (syncInFlight || operationLock) return;
     const gen = sessionGeneration;
+    let runningElsewhere = false;
+    reloadNote = "";
     operationCounts = null;
     operationStatusText = "";
     operationLock = true;
@@ -1328,6 +1375,7 @@ async function runSync(mode) {
         const { confirmation, decision } = requestSyncConfirmation(confirmMessage, trigger);
         const confirmed = await decision;
         if (!confirmed) return;
+        markSyncPreparing(true);
         setStatus(`PREPARING SYNC... Safety check: 0/${requested.length} repositories.`, "loading");
         renderSyncProgress({ total: requested.length, processed: 0, active: true, current: `Safety check 0/${requested.length}: preparing...` });
         const preflight = await preflightSelected(requested, ({ completed, total, current }) => {
@@ -1371,6 +1419,7 @@ async function runSync(mode) {
             ? `SYNC IN PROGRESS... SYNC ALL: ${repos.length} eligible fork(s).`
             : `SYNC IN PROGRESS... SYNC CHOSEN: ${repos.length} selected fork(s).`) + excludedNote, "loading");
         const countsBefore = computeDashboardCounts(repositories);
+        markSyncPreparing(false);
         const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
         if (!submission.submitted) return;
         const data = submission.result;
@@ -1388,6 +1437,8 @@ async function runSync(mode) {
         const action = mode === "all" ? "SYNC ALL" : "SYNC CHOSEN";
         const historySummary = `${action}: ${summary.success} synchronized, ${summary.skipped} skipped, ${summary.failed} failed, ${summary.manual} need attention`;
         addHistory({ summary: historySummary });
+        await recheckFailedForks(gen, results);
+        if (!isCurrent(gen)) return;
         if (data.history_saved === false) {
             authoritativeOperations = [];
             renderHistory();
@@ -1399,12 +1450,17 @@ async function runSync(mode) {
     } catch (e) {
         if (!isCurrent(gen)) return;
         if (e && e.status === 401) { window.location.assign(WELCOME_URL); return; }
-        setStatus(`Sync failed: ${(e && e.message) || "error"}. No UNSYNCABLE forks were auto-synced.`, "error");
-        addHistory({ summary: `Sync failed: ${(e && e.message) || "error"}` });
+        // Another tab started a sync, or the connection broke while the server keeps working.
+        runningElsewhere = !!e && (e.status === 409 || (e.kind === "network" && await isSyncRunning()));
+        if (!runningElsewhere && isCurrent(gen)) {
+            setStatus(`Sync failed: ${(e && e.message) || "error"}. No UNSYNCABLE forks were auto-synced.`, "error");
+            addHistory({ summary: `Sync failed: ${(e && e.message) || "error"}` });
+        }
     } finally {
-        syncInFlight = false;
-        operationLock = false;
         if (isCurrent(gen)) {
+            syncInFlight = false;
+            operationLock = false;
+            markSyncPreparing(false);
             setBusyUI();
             renderRepos();
             updateSelectionUI();
@@ -1412,24 +1468,79 @@ async function runSync(mode) {
             renderSyncProgress({ total: 0, processed: 0, active: false, current: "" });
         }
     }
+    if (runningElsewhere && isCurrent(gen)) await initDashboard({ force: true });
+}
+
+function runningSyncOf(data) {
+    const running = data && data.active_sync;
+    return running && typeof running.operation_id === "string" ? running : null;
+}
+
+async function isSyncRunning() {
+    try {
+        return !!runningSyncOf(await requestJson("/api/history", { cache: "no-store" }, "History unavailable."));
+    } catch {
+        return false;
+    }
+}
+
+/** Show a sync that the server is still working on, until its result is saved. */
+async function followRunningSync(gen, running) {
+    const operationId = running.operation_id;
+    let offline = false;
+    syncInFlight = true;
+    setBusyUI();
+    renderRepos();
+    try {
+        while (running && running.operation_id === operationId) {
+            const total = Number.isInteger(running.total) ? running.total : 0;
+            const processed = Number.isInteger(running.processed) ? running.processed : 0;
+            renderSyncProgress({ total, processed, active: true, current: `Processing forks (${processed} of ${total})...` });
+            if (offline) setStatus("Could not reach the server. Trying again...", "warning");
+            else setStatus(`SYNC IN PROGRESS... ${processed} of ${total} fork(s) processed. The result will appear here.`, "loading");
+            await new Promise((resolve) => setTimeout(resolve, SYNC_POLL_MS));
+            if (!isCurrent(gen)) return;
+            try {
+                running = runningSyncOf(await requestJson("/api/history", { cache: "no-store" }, "History unavailable."));
+                offline = false;
+            } catch (e) {
+                if (!isCurrent(gen)) return;
+                if (e && e.status === 401) { window.location.assign(WELCOME_URL); return; }
+                offline = true;
+            }
+            if (!isCurrent(gen)) return;
+        }
+        await restoreAuthoritativeOperation(gen);
+        if (isCurrent(gen) && !authoritativeOperations.some((op) => op.operation_id === operationId)) {
+            reloadNote = "The last synchronization ended without a saved result; the statuses above are fresh from GitHub.";
+        }
+    } finally {
+        if (isCurrent(gen)) {
+            syncInFlight = false;
+            setBusyUI();
+            updateSelectionUI();
+            renderSyncProgress({ total: 0, processed: 0, active: false, current: "" });
+        }
+    }
 }
 
 async function restoreAuthoritativeOperation(gen) {
     const expectedAccount = currentAccount;
+    let running = null;
     try {
         const data = await requestJson("/api/history", { cache: "no-store" }, "History unavailable.");
-        if (!isCurrent(gen) || currentAccount !== expectedAccount) return;
-        if (data && typeof data.account === "string" && currentAccount && data.account.toLowerCase() !== currentAccount.toLowerCase()) return;
-        if (!Array.isArray(data.operations) || data.operations.length === 0) return;
+        if (!isCurrent(gen) || currentAccount !== expectedAccount) return null;
+        if (data && typeof data.account === "string" && currentAccount && data.account.toLowerCase() !== currentAccount.toLowerCase()) return null;
+        running = runningSyncOf(data);
+        if (!Array.isArray(data.operations) || data.operations.length === 0) return running;
         authoritativeOperations = data.operations.filter((op) => op && typeof op === "object");
         renderHistory();
         const latest = authoritativeOperations.find((op) => typeof op.operation_id === "string");
-        if (!latest) return;
-        if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== "restored") return;
+        if (!latest) return running;
+        if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== "restored") return running;
         applyOperation(latest, { persist: true, source: "restored" });
-    } catch {
-        return;
-    }
+    } catch {}
+    return running;
 }
 
 async function initDashboard({ force = false } = {}) {
@@ -1476,8 +1587,14 @@ async function initDashboard({ force = false } = {}) {
         selected = loadSelection();
         applyOperation(storedOperation, { source: "restored" });
     }
-    await restoreAuthoritativeOperation(gen);
+    const running = await restoreAuthoritativeOperation(gen);
     if (syncInFlight || operationLock) return;
+    if (!isCurrent(gen)) return;
+    reloadNote = "";
+    if (running) await followRunningSync(gen, running);
+    else if (wasSyncPreparing()) reloadNote = "The page was reloaded during the safety check, so the synchronization did not start. Start it again.";
+    markSyncPreparing(false);
+    if (!isCurrent(gen)) return;
     await preview({ auto: true });
 }
 

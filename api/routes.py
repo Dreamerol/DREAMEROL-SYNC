@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, model_serializer
 from requests.exceptions import RequestException
 
+from api.active_sync import ActiveSyncs
 from api.auth import (
     SESSION_COOKIE,
     TERMINAL_STATES,
@@ -100,6 +101,7 @@ class HistoryResponse(BaseModel):
     account: str
     last_successful_sync: dict[str, str]
     operations: list[dict]
+    active_sync: dict | None = None
 
 
 class AuthStartResponse(BaseModel):
@@ -126,6 +128,10 @@ def get_sync_history(request: Request) -> SyncHistoryStore:
         store = SyncHistoryStore()
         request.app.state.sync_history = store
     return store
+
+
+def get_active_syncs(request: Request) -> ActiveSyncs:
+    return request.app.state.active_syncs
 
 
 def _set_session_cookie(
@@ -296,6 +302,7 @@ def sync_repositories(
     authorization: str | None = Header(default=None),
     manager: WebAuthManager = Depends(get_web_auth_manager),
     sync_history: SyncHistoryStore = Depends(get_sync_history),
+    active_syncs: ActiveSyncs = Depends(get_active_syncs),
 ):
     """Preview fork status or sync only the explicitly confirmed, lagging forks."""
     token, session_id, account = _resolve_github_credentials(
@@ -322,6 +329,7 @@ def sync_repositories(
             raise HTTPException(status_code=400, detail="Duplicate repositories were selected.")
 
     operation_id = str(uuid.uuid4()) if not request.dry_run else None
+    sync_started = False
 
     client = GitHubClient(token.strip())
     try:
@@ -431,6 +439,12 @@ def sync_repositories(
                 # This performs read-only comparisons; it never submits a merge request.
                 results = _dedupe_results_by_repository(synchronizer.preview_all())
         else:
+            sync_started = active_syncs.begin(account, operation_id, request.repositories)
+            if not sync_started:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A synchronization is already running for this account.",
+                )
             try:
                 current_forks = _dedupe_forks_by_name(
                     synchronizer.get_forks(request.repositories)
@@ -467,7 +481,11 @@ def sync_repositories(
                 fork for fork in selected_forks
                 if preview_by_name[fork["full_name"]]["status"] == "behind"
             ]
-            sync_results = synchronizer.sync_all(forks=behind_forks)
+            active_syncs.advance(account, len(selected_forks) - len(behind_forks))
+            sync_results = synchronizer.sync_all(
+                forks=behind_forks,
+                on_result=lambda: active_syncs.advance(account),
+            )
             sync_by_name = {result["repository"]: result for result in sync_results}
 
             results = []
@@ -525,6 +543,10 @@ def sync_repositories(
     except RequestException as error:
         return _github_error(error)
     finally:
+        # Only after the history is written, so a reloaded page always finds
+        # either the running synchronization or its saved result.
+        if sync_started:
+            active_syncs.finish(account)
         client.session.close()
 
 
@@ -535,8 +557,9 @@ def read_sync_history(
     authorization: str | None = Header(default=None),
     manager: WebAuthManager = Depends(get_web_auth_manager),
     sync_history: SyncHistoryStore = Depends(get_sync_history),
+    active_syncs: ActiveSyncs = Depends(get_active_syncs),
 ):
-    """Return authoritative persisted sync results for the current account."""
+    """Return saved sync results and the running sync of the current account."""
     token, session_id, account = _resolve_github_credentials(
         http_request, authorization, manager
     )
@@ -554,11 +577,14 @@ def read_sync_history(
 
     if session_id:
         _set_session_cookie(response, http_request, manager, session_id)
+    # Read before the history: a sync that ends in between is then in the history.
+    active_sync = active_syncs.get(account)
     snapshot = sync_history.get_snapshot(account)
     return HistoryResponse(
         account=account,
         last_successful_sync=snapshot["last_successful_sync"],
         operations=snapshot["operations"],
+        active_sync=active_sync,
     )
 
 
