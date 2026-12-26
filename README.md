@@ -246,13 +246,13 @@ Prefer to do it by hand? Follow the Installation instructions to set up the envi
 
 
 
-### ⚠️ Important — Do Not Refresh During Synchronization
+### 🔄 Refreshing During Synchronization
 
-**Do not refresh or reload the Dashboard page while a synchronization operation (SYNC ALL or SYNC CHOSEN) is in progress.**
+**You can refresh or reload the Dashboard page while a synchronization operation (SYNC ALL or SYNC CHOSEN) is in progress.** The operation continues, and the Dashboard shows its progress and final results.
 
-Refreshing the page during an active synchronization may interrupt the Dashboard's progress monitoring and prevent you from seeing the operation's final status and results.
+If you refresh during the short safety check before the synchronization, nothing is changed. The Dashboard tells you to start it again.
 
-**Wait until the synchronization operation has fully completed before refreshing the page.**
+**Keep the application itself running until the synchronization operation has fully completed.**
 
 
 
@@ -371,7 +371,7 @@ For a complete technical overview of DREAMEROL SYNC, including system architectu
 DREAMEROL SYNC is a working open-source project. The repository started from a partial implementation and now contains the full tested codebase. The following has been verified automatically:
 
 - Python 3.11+ with `pip install -r requirements.txt`.
-- `python -m pytest -q` → 571 passing tests.
+- `python -m pytest -q` → 583 passing tests.
 - `python main.py --help` and a fresh clone from this repository both work.
 - The `Tests` workflow passes on Ubuntu and Windows with Python 3.11 and 3.12 (4 jobs).
 - MIT License; no paid features, subscriptions or monetization.

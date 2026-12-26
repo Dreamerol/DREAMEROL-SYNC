@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -115,7 +115,7 @@ def test_live_sync_processes_only_selected_forks_that_are_behind(
     synchronizer.preview_fork.assert_any_call(behind_fork)
     synchronizer.preview_fork.assert_any_call(current_fork)
 
-    synchronizer.sync_all.assert_called_once_with(forks=[behind_fork])
+    synchronizer.sync_all.assert_called_once_with(forks=[behind_fork], on_result=ANY)
     github.session.close.assert_called_once_with()
 
 def test_live_sync_processes_multiple_selected_behind_forks(client, monkeypatch):
@@ -157,7 +157,7 @@ def test_live_sync_processes_multiple_selected_behind_forks(client, monkeypatch)
     ]
     assert [item["status"] for item in results] == ["synced", "synced", "up-to-date"]
     assert len(results) == 3
-    synchronizer.sync_all.assert_called_once_with(forks=[behind_a, behind_b])
+    synchronizer.sync_all.assert_called_once_with(forks=[behind_a, behind_b], on_result=ANY)
     github.session.close.assert_called_once_with()
 
 
@@ -210,7 +210,7 @@ def test_sync_all_syncs_single_ready_fork(client, monkeypatch, tmp_path, account
     data = response.json()
     assert data["account"] == account
     assert [item["status"] for item in data["results"]] == ["synced", "up-to-date"]
-    synchronizer.sync_all.assert_called_once_with(forks=[ready_fork])
+    synchronizer.sync_all.assert_called_once_with(forks=[ready_fork], on_result=ANY)
     assert list(store.get_map(account)) == [ready_name]
     assert store.get_last_successful(account, ready_name)
     assert store.get_last_successful(account, current_name) is None

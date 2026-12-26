@@ -349,7 +349,7 @@ def test_refresh_restores_operation_without_returning_to_zero_counters():
     assert 'requestJson("/api/history"' in APP_SOURCE
     assert "if (clearOperation) {" in APP_SOURCE
     assert 'window.addEventListener("pageshow", handlePageShowRestore);' in APP_SOURCE
-    assert "if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== \"restored\") return;" in APP_SOURCE
+    assert "if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== \"restored\") return running;" in APP_SOURCE
     assert "operationLockedNames = new Set();" in APP_SOURCE
     assert "Last recorded sync result:" in APP_SOURCE
 
@@ -621,7 +621,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261225d" in html
+    assert "/dashboard/static/app.js?v=20261226b" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -699,7 +699,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261225d"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261226b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -1001,7 +1001,7 @@ def test_check_401_cancels_batches_without_redirect_or_data_loss():
     assert "checkedCount = 0" not in helper
     assert "previewTotal = 0" not in helper
     assert APP_SOURCE.count("if (e && e.status === 401) { handleCheckSessionExpired(gen)") == 2
-    assert APP_SOURCE.count("window.location.assign(WELCOME_URL)") == 3
+    assert APP_SOURCE.count("window.location.assign(WELCOME_URL)") == 4
 
 
 def test_sync_requires_preflight_and_has_no_parallel_operations():
@@ -1435,7 +1435,7 @@ def test_refresh_restores_operation_without_returning_to_zero_counters():
     assert 'requestJson("/api/history"' in APP_SOURCE
     assert "if (clearOperation) {" in APP_SOURCE
     assert 'window.addEventListener("pageshow", handlePageShowRestore);' in APP_SOURCE
-    assert "if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== \"restored\") return;" in APP_SOURCE
+    assert "if (lastOperation && lastOperation.operationId === latest.operation_id && lastOperation.source !== \"restored\") return running;" in APP_SOURCE
     assert "operationLockedNames = new Set();" in APP_SOURCE
     assert "Last recorded sync result:" in APP_SOURCE
 
@@ -1707,7 +1707,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261225d" in html
+    assert "/dashboard/static/app.js?v=20261226b" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -1785,7 +1785,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261225d"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261226b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -2087,7 +2087,7 @@ def test_check_401_cancels_batches_without_redirect_or_data_loss():
     assert "checkedCount = 0" not in helper
     assert "previewTotal = 0" not in helper
     assert APP_SOURCE.count("if (e && e.status === 401) { handleCheckSessionExpired(gen)") == 2
-    assert APP_SOURCE.count("window.location.assign(WELCOME_URL)") == 3
+    assert APP_SOURCE.count("window.location.assign(WELCOME_URL)") == 4
 
 
 def test_sync_requires_preflight_and_has_no_parallel_operations():

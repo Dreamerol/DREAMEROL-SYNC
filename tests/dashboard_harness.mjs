@@ -61,7 +61,8 @@ function fakeStorage() {
 const copies = mkdtempSync(join(tmpdir(), "dashboard-"));
 process.on("exit", () => rmSync(copies, { recursive: true, force: true }));
 writeFileSync(join(copies, "utils.mjs"), readFileSync("DASHBOARD/utils.js", "utf8"));
-writeFileSync(join(copies, "app.mjs"), readFileSync("DASHBOARD/app.js", "utf8").replace(/\.\/utils\.js\?v=\w+/, "./utils.mjs"));
+writeFileSync(join(copies, "app.mjs"), readFileSync("DASHBOARD/app.js", "utf8").replace(/\.\/utils\.js\?v=\w+/, "./utils.mjs")
+    .replace(/SYNC_POLL_MS = \d+/, "SYNC_POLL_MS = 1"));
 
 const storage = { localStorage: fakeStorage(), sessionStorage: fakeStorage() };
 let loads = 0;
@@ -86,7 +87,7 @@ export async function openDashboard(api) {
     globalThis.fetch = async (url, options = {}) => {
         const body = options.body ? JSON.parse(options.body) : null;
         calls.push({ url, body });
-        const { status = 200, data } = api(url, body);
+        const { status = 200, data } = await api(url, body);
         return { ok: status < 400, status, json: async () => structuredClone(data) };
     };
     await import(`${pathToFileURL(join(copies, "app.mjs")).href}?load=${loads += 1}`);
@@ -97,6 +98,13 @@ export async function openDashboard(api) {
         calls,
         byId,
         settle: async () => { for (let i = 0; i < 200; i += 1) await new Promise((r) => setImmediate(r)); },
+        until: async (ready) => {
+            const limit = Date.now() + 10000;
+            while (!ready()) {
+                if (Date.now() > limit) throw new Error(`Timed out: ${byId("status-message").textContent}`);
+                await new Promise((r) => setTimeout(r, 1));
+            }
+        },
         find: (name, predicate) => row(name).find(predicate),
         status: (name) => row(name).find((n) => n.className === "repo-status").textContent,
         text: (name) => row(name).textContent,

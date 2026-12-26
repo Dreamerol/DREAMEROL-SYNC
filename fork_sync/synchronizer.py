@@ -536,8 +536,11 @@ class ForkSynchronizer:
             ),
         }
 
-    def sync_all(self, forks=None, dry_run=False):
-        """Process each fork independently so one failure cannot stop others."""
+    def sync_all(self, forks=None, dry_run=False, on_result=None):
+        """Process each fork independently so one failure cannot stop others.
+
+        on_result is called without arguments after every processed fork.
+        """
         try:
             selected_forks = forks if forks is not None else self.get_forks()
         except (
@@ -568,4 +571,6 @@ class ForkSynchronizer:
                 results.append(self.sync_fork(repository))
             except Exception as error:
                 results.append(self._error_result(repository, error))
+            if on_result is not None:
+                on_result()
         return results
