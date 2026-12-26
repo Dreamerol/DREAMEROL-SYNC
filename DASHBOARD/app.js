@@ -27,7 +27,7 @@ import {
     getUpstreamLabel,
     summarizeSyncResults,
     createSyncConfirmation,
-} from "./utils.js?v=20261216b";
+} from "./utils.js?v=20261226a";
 
 const WELCOME_URL = `${window.location.origin}/?switch=1`;
 const BATCH_CHECK_SIZE = 10;
@@ -1460,8 +1460,9 @@ async function runSync(mode) {
         // Another tab started a sync, or the connection broke while the server keeps working.
         runningElsewhere = !!e && (e.status === 409 || (e.kind === "network" && await isSyncRunning()));
         if (!runningElsewhere && isCurrent(gen)) {
-            setStatus(`Sync failed: ${(e && e.message) || "error"}. No UNSYNCABLE forks were auto-synced.`, "error");
-            addHistory({ summary: `Sync failed: ${(e && e.message) || "error"}` });
+            const reason = (e && e.message) || "error";
+            setStatus(`Sync failed: ${reason.replace(/\.$/, "")}. No UNSYNCABLE forks were auto-synced.`, "error");
+            addHistory({ summary: `Sync failed: ${reason}` });
         }
     } finally {
         if (isCurrent(gen)) {
