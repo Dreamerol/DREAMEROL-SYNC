@@ -434,6 +434,8 @@ def sync_repositories(
                         })
                         continue
                     results.append(synchronizer.preview_fork(fork))
+                if isinstance(synchronizer.rejected_sign_in, RequestException):
+                    return _github_error(synchronizer.rejected_sign_in)
                 results = _dedupe_results_by_repository(results)
             else:
                 # This performs read-only comparisons; it never submits a merge request.
@@ -477,6 +479,9 @@ def sync_repositories(
                     synchronizer.preview_fork(fork) for fork in selected_forks
                 )
             }
+            # Nothing is synchronized when the sign-in was rejected half way.
+            if isinstance(synchronizer.rejected_sign_in, RequestException):
+                return _github_error(synchronizer.rejected_sign_in)
             behind_forks = [
                 fork for fork in selected_forks
                 if preview_by_name[fork["full_name"]]["status"] == "behind"

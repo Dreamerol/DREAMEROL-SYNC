@@ -604,7 +604,7 @@ Set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` in `.env` before the r
 
 1. **Callback URL:** set once to `http://127.0.0.1:8000/auth/callback` (local default). Disable wildcard callback matching.
 2. **Token expiration:** user-to-server token expiration must be opted out for the approved OAuth flow.
-3. **Repository permissions:** grant **Contents: Read and write** and **Metadata: Read-only** required for preview and `merge-upstream` sync.
+3. **Repository permissions:** grant **Contents: Read and write** and **Metadata: Read-only** required for preview and `merge-upstream` sync. These two are the minimum. **Workflows: Read and write** is optional: add it only if you want to sync upstream commits that change files in `.github/workflows/`, which GitHub refuses without it.
 4. **Installation/account access:** install the app on the account/organization that owns the forks and grant access to the repositories, all or selected, you intend to sync. The signed-in user must have write access to each fork; diverged forks are never auto-synced.
 5. **Network:** leave `BROKER_TRUSTED_PROXIES` empty for direct loopback access; configure it only behind a trusted reverse proxy.
 
@@ -613,6 +613,10 @@ Set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` in `.env` before the r
 - Re-authorize and sign in again after changing the app's permissions or requested access.
 - Re-authorize after installing the app on another account/organization or changing repository access, for example adding forks or switching from selected repositories to include the target fork.
 - If sync returns `HTTP 403` / `Resource not accessible by integration`, verify installation and **Contents: Read and write** access for that specific fork/profile, then re-authorize and retry on one safe `behind` repository.
+- If sync returns `HTTP 422` / `refusing to allow a GitHub App to create or update workflow`, this is not a sign-in problem: the app has no optional **Workflows** permission. To allow such commits:
+  1. In the GitHub App settings, open **Permissions & events** → **Repository permissions**, set **Workflows** to **Read and write** and save.
+  2. Accept the new permission on every account or organization where the app is installed (**Settings** → **Applications** → **Installed GitHub Apps**).
+  3. Check the fork again and retry. Until then, **Sync fork** on the fork's GitHub page also works.
 
 
 

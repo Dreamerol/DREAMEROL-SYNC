@@ -405,3 +405,54 @@ def test_broken_connection_during_a_sync_does_not_report_it_as_failed():
     assert out["followed"].startswith("SYNC IN PROGRESS")
     assert out["unreachable"].startswith("Sync failed: Could not reach the server.")
     assert out["usable"] is True
+
+
+EXPIRING_SIGN_IN = """
+    const forks = Object.fromEntries(Array.from({length: 25}, (_, i) => [`me/f${i}`, 1]));
+    const api = fakeApi(forks);
+    let expired = false;
+    const page = await openDashboard((url, body) => (expired && body
+        ? {status: 401, data: {state: 'REAUTH_REQUIRED', detail: 'The GitHub token is invalid.'}}
+        : api(url, body)));
+    const message = () => page.byId('status-message').textContent;
+"""
+
+
+def test_sign_in_that_expires_in_the_final_safety_check_asks_to_sign_in_again():
+    out = run_dashboard(EXPIRING_SIGN_IN + """
+        const before = page.calls.length;
+        expired = true;
+        await page.syncAll();
+        const sent = page.calls.slice(before).filter((call) => call.body);
+        console.log(JSON.stringify({
+            message: message(),
+            checks: sent.filter((call) => call.body.dry_run).length,
+            syncs: sent.filter((call) => !call.body.dry_run).length,
+            fork: page.status('me/f0'),
+            text: page.text('me/f0'),
+            syncOff: page.byId('sync-all-button').disabled,
+            accountOff: page.byId('signout-button').disabled,
+        }));
+    """)
+    assert out["message"] == "SESSION EXPIRED — PLEASE SIGN IN. Nothing was synchronized."
+    assert out["checks"] == 1  # The other batches are not tried with a rejected sign-in.
+    assert out["syncs"] == 0
+    assert out["fork"] == "READY TO SYNC"
+    assert "network" not in out["text"].lower()
+    assert out["syncOff"] is True
+    assert out["accountOff"] is False
+
+
+def test_sign_in_that_expires_after_the_sync_does_not_say_that_nothing_was_synchronized():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1, 'me/b': 1}, {merge: (name) => (name === 'me/b' ? 'HTTP 422: refused' : null)});
+        let synced = false;
+        const page = await openDashboard((url, body) => {
+            if (synced && body) return {status: 401, data: {detail: 'The GitHub token is invalid.'}};
+            if (body && body.dry_run === false) synced = true;
+            return api(url, body);
+        });
+        await page.syncAll();
+        console.log(JSON.stringify({message: page.byId('status-message').textContent, a: page.status('me/a')}));
+    """)
+    assert out == {"message": "SESSION EXPIRED — PLEASE SIGN IN", "a": "UP TO DATE"}

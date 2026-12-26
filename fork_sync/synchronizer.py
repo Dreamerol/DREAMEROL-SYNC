@@ -8,6 +8,8 @@ class ForkSynchronizer:
 
     def __init__(self, github_client):
         self.github = github_client
+        # Set when GitHub rejects the sign-in (HTTP 401) while checking a fork.
+        self.rejected_sign_in = None
         self.last_diagnostics = {
             "owned_repositories": 0,
             "fork_candidates": 0,
@@ -427,6 +429,8 @@ class ForkSynchronizer:
             KeyError,
             TypeError,
         ) as error:
+            if getattr(getattr(error, "response", None), "status_code", None) == 401:
+                self.rejected_sign_in = error
             return self._error_result(repo, error)
 
     def preview_all(self, forks=None):

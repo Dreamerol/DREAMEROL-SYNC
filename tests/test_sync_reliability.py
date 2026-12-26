@@ -170,6 +170,41 @@ def test_history_endpoint_reports_a_rejected_token(client, use_github):
     assert response.json()["state"] == "REAUTH_REQUIRED"
 
 
+@pytest.mark.parametrize("live", [False, True])
+def test_sign_in_rejected_half_way_through_the_check_stops_everything(client, use_github, live):
+    github = use_github(FakeGitHub(count=3))
+    compare = github.compare_upstream
+
+    def reject_the_second(fork_full_name, **kwargs):
+        if fork_full_name == "me/r1":
+            raise http_error(401, "Bad credentials")
+        return compare(fork_full_name, **kwargs)
+
+    github.compare_upstream = reject_the_second
+    github.merge_upstream = Mock()
+    body = {"dry_run": not live, "repositories": github.names, **({"confirmation": "SYNC"} if live else {})}
+
+    response = client.post("/api/sync", headers={"Authorization": "Bearer t"}, json=body)
+
+    assert response.status_code == 401
+    assert response.json()["state"] == "REAUTH_REQUIRED"
+    github.merge_upstream.assert_not_called()
+
+
+def test_missing_workflows_permission_is_not_a_sign_in_problem(client, use_github):
+    github = use_github(FakeGitHub(count=1))
+    github.merge_upstream = Mock(side_effect=http_error(
+        422, "refusing to allow a GitHub App to create or update workflow without workflows permission"
+    ))
+
+    response = sync_live(client, ["me/r0"])
+
+    assert response.status_code == 200
+    assert "state" not in response.json()
+    assert response.json()["results"][0]["status"] == "error"
+    assert "HTTP 422: refusing to allow a GitHub App" in response.json()["results"][0]["message"]
+
+
 def test_unreadable_history_is_not_overwritten(tmp_path, monkeypatch):
     store = SyncHistoryStore(tmp_path / "h.json")
     store.record_success("me", "me/a")
