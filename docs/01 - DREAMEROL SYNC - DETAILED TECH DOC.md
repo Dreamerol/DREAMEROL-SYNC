@@ -302,7 +302,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 
 ## 9. Persistence
 
-A running live sync is kept in memory (`api/active_sync.py`), one per account; a second one gets `409`. `/api/history` returns it as `active_sync` with `operation_id`, `started_at`, `total` and `processed`. After a page reload the dashboard polls it and then shows the saved result. It is cleared only after the history is written.
+A running live sync is kept in memory (`api/active_sync.py`), one per account; a second one gets `409`. `/api/history` returns it as `active_sync` with `operation_id`, `started_at`, `total` and `processed`. After a page reload the dashboard polls it and then shows the saved result. It keeps the results of the last complete check or sync for 10 minutes (per browser tab), so a reload does not check every fork again; REFRESH always does. It is cleared only after the history is written.
 
 Implementation: `api/sync_history.py`.
 
