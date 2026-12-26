@@ -198,7 +198,9 @@ export function isSelectableCandidate(repo) {
 }
 
 export function listErrorMessage(error) {
-    return requestErrorMessage(error, "Could not load forks from GitHub.");
+    const message = requestErrorMessage(error, "Could not load forks from GitHub.");
+    // The server already names GitHub's own code, so its own code is not added in front.
+    return /\(HTTP \d{3}\)/.test(message) ? message.replace(/^HTTP \d{3}: /, "") : message;
 }
 
 export function isSyncableRepository(repo) {

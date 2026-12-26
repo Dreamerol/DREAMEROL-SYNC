@@ -4,6 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -604,17 +606,22 @@ def test_search_and_status_filter_choose_the_rows():
     assert out["escape"] == [True, True]
 
 
-def test_fork_list_error_is_shown_instead_of_zero_counters():
-    out = run_dashboard("""
+@pytest.mark.parametrize(
+    "detail, shown",
+    [
+        # The server answers 502 and names GitHub's own code: only that one is shown.
+        ("Could not load forks from GitHub (HTTP 403).", "Could not load forks from GitHub (HTTP 403)."),
+        ("Could not load forks from GitHub.", "HTTP 502: Could not load forks from GitHub."),
+    ],
+)
+def test_fork_list_error_is_shown_instead_of_zero_counters(detail, shown):
+    out = run_dashboard("const detail = " + json.dumps(detail) + ";" + """
         const api = fakeApi({'me/a': 1});
-        const page = await openDashboard((url, body) => (body
-            ? {status: 403, data: {detail: 'Could not load forks from GitHub (HTTP 403).'}} : api(url, body)));
+        const page = await openDashboard((url, body) => (body ? {status: 502, data: {detail}} : api(url, body)));
         console.log(JSON.stringify({message: page.message(), counters: page.counters(), attention: page.byId('summary-attention').textContent,
             shown: !page.byId('summary-attention').hidden, canSync: !page.byId('sync-all-button').disabled, visited: page.visited}));
     """)
-    assert out.pop("message").endswith("Could not load forks from GitHub (HTTP 403).")
-    assert out.pop("attention").endswith("Could not load forks from GitHub (HTTP 403).")
-    assert out == {"counters": ["—"] * 4, "shown": True, "canSync": False, "visited": []}
+    assert out == {"message": shown, "attention": shown, "counters": ["—"] * 4, "shown": True, "canSync": False, "visited": []}
 
 
 def test_sign_in_that_expires_during_the_checks_keeps_the_rows_and_the_selection():
@@ -824,6 +831,17 @@ def test_everything_stays_locked_from_the_safety_check_to_the_end_of_the_sync():
     }
     assert out["bad"]["done"].pop("message").startswith("Sync failed: Could not reach GitHub.")
     assert out["bad"]["done"] == {"buttons": [False, True, True, True], "boxes": [[True, ""]] * 2, "panel": None}
+
+
+@pytest.mark.parametrize("detail", ["Could not reach GitHub.", "Could not reach GitHub"])
+def test_failed_sync_message_has_one_full_stop_after_the_reason(detail):
+    out = run_dashboard("const detail = " + json.dumps(detail) + ";" + """
+        const api = fakeApi({'me/a': 1});
+        const page = await openDashboard((url, body) => (body && body.dry_run === false ? {status: 502, data: {detail}} : api(url, body)));
+        await page.syncAll();
+        console.log(JSON.stringify(page.message()));
+    """)
+    assert out == "Sync failed: Could not reach GitHub. No UNSYNCABLE forks were auto-synced."
 
 
 def test_fork_that_disappeared_is_left_out_and_the_others_are_checked_one_by_one():
