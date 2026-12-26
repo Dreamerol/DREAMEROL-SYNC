@@ -116,6 +116,8 @@ Rate-limit counters are per process. Blocked requests return `429` with `Retry-A
 
 ### 3.4 Process startup
 
+`python start.py` prepares `.venv` and `.env` when needed, then runs both services in one process until Ctrl+C. To start them separately:
+
 ```bash
 uvicorn auth_broker.app:create_app --factory --host 127.0.0.1 --port 8000
 uvicorn api.app:app --host 127.0.0.1 --port 8001

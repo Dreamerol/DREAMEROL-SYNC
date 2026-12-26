@@ -226,7 +226,15 @@ Before getting started, make sure you have:
 
 ### Without an AI Assistant
 
-No AI assistant? No problem! Follow the Installation instructions to set up the environment and dependencies, then use the Web Dashboard instructions to launch the application: 📄 [**DREAMEROL SYNC — Technical Guide**](https://github.com/Dreamerol/DREAMEROL-SYNC/blob/main/docs/00%20-%20DREAMEROL%20SYNC%20-%20TECHNICAL%20GUIDE.md)
+No AI assistant? No problem! One command starts the whole app and opens it in your browser:
+
+```bash
+python start.py
+```
+
+The first run prepares everything it needs and creates the `.env` file. If a value is missing there, it tells you which one. Press **Ctrl+C** to stop the app.
+
+Prefer to do it by hand? Follow the Installation instructions to set up the environment and dependencies, then use the Web Dashboard instructions to launch the application: 📄 [**DREAMEROL SYNC — Technical Guide**](https://github.com/Dreamerol/DREAMEROL-SYNC/blob/main/docs/00%20-%20DREAMEROL%20SYNC%20-%20TECHNICAL%20GUIDE.md)
 
 **That's it! Welcome to DREAMEROL SYNC!** 🌙
 
@@ -363,7 +371,7 @@ For a complete technical overview of DREAMEROL SYNC, including system architectu
 DREAMEROL SYNC is a working open-source project. The repository started from a partial implementation and now contains the full tested codebase. The following has been verified automatically:
 
 - Python 3.11+ with `pip install -r requirements.txt`.
-- `python -m pytest -q` → 560 passing tests.
+- `python -m pytest -q` → 571 passing tests.
 - `python main.py --help` and a fresh clone from this repository both work.
 - The `Tests` workflow passes on Ubuntu and Windows with Python 3.11 and 3.12 (4 jobs).
 - MIT License; no paid features, subscriptions or monetization.

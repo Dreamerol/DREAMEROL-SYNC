@@ -48,7 +48,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Check Python syntax
-        run: python -m compileall -q api auth_broker backend fork_sync main.py tests
+        run: python -m compileall -q api auth_broker backend fork_sync main.py start.py tests
 
       - name: Check JavaScript syntax
         run: |
