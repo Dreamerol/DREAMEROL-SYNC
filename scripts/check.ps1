@@ -32,7 +32,7 @@ try {
     }
 
     Invoke-Check "Python syntax" {
-        & python -m compileall -q api auth_broker backend fork_sync main.py tests
+        & python -m compileall -q api auth_broker backend fork_sync main.py start.py tests
     }
 
     if (-not $SkipNode) {

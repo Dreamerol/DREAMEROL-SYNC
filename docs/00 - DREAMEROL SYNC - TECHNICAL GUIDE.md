@@ -558,7 +558,15 @@ python main.py --repo octocat/project-fork
 
 The repository also includes a FastAPI-backed browser dashboard in `api/`, with static assets in `DASHBOARD/` and welcome-page assets in `web/`. It supports Auth Broker sign-in.
 
-Start the Broker and the dashboard on separate local ports:
+Start the Broker and the dashboard together with one command (Windows, macOS and Linux):
+
+```bash
+python start.py
+```
+
+The first run creates `.venv`, installs `requirements.txt` and copies `.env.example` to `.env`. It then names the settings that are still empty. When both services are ready, the browser opens; use `--no-browser` to skip that. **Ctrl+C** stops both.
+
+To start them separately on their local ports:
 
 ```bash
 uvicorn auth_broker.app:create_app --factory --host 127.0.0.1 --port 8000
