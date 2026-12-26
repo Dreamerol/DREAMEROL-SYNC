@@ -621,7 +621,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261226b" in html
+    assert "/dashboard/static/app.js?v=20261226c" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -699,7 +699,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261226b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261226c"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():
@@ -1707,7 +1707,7 @@ def test_operation_results_merge_without_overriding_live_verified_counters():
 
 def test_dashboard_assets_are_cache_busted():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
-    assert "/dashboard/static/app.js?v=20261226b" in html
+    assert "/dashboard/static/app.js?v=20261226c" in html
     assert 'from "./utils.js?v=20261216b";' in APP_SOURCE
     assert "/dashboard/static/dashboard.css?v=" in html
 
@@ -1785,7 +1785,7 @@ def test_ahead_only_status_renders_as_plain_unsyncable():
     assert "UNSYNCABLE (AHEAD-ONLY)" not in APP_SOURCE
     assert "AHEAD-ONLY is included in UNSYNCABLE" not in APP_SOURCE
     assert 'if (effective === "ahead") return "is-ahead";' in APP_SOURCE
-    assert '"/dashboard/static/app.js?v=20261226b"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
+    assert '"/dashboard/static/app.js?v=20261226c"' in (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
 
 
 def test_null_compare_values_are_selectable_but_not_confirmed():

@@ -495,6 +495,7 @@ function renderPreviewProgress(active) {
 function handleCheckSessionExpired(gen) {
     if (!isCurrent(gen)) return;
     invalidatePendingOperations();
+    markSyncPreparing(false);
     clearDashboardSnapshot();
     sessionExpired = true;
     setConnectionState("GitHub Signed out", "is-error");
@@ -503,6 +504,7 @@ function handleCheckSessionExpired(gen) {
     renderPreviewProgress(false);
     renderRepos();
     updateStats();
+    setBusyUI();
     updateSelectionUI();
 }
 
@@ -1159,6 +1161,7 @@ async function preflightSelected(names, onProgress) {
                 message: repositories[indexNow].message || (isError ? "Check failed." : "Safety check passed."),
             };
         } catch (e) {
+            if (e && e.status === 401) handleCheckSessionExpired(gen);
             if (!isCurrent(gen)) return { name, ok: false, message: "Session changed." };
             const classified = classifyPreflightError(e, "Check failed.");
             const indexNow = repositories.findIndex((r) => r.repository === name);
@@ -1215,6 +1218,7 @@ async function preflightSelected(names, onProgress) {
             updateSelectionUI();
             reportProgress(`${completed} checked`);
         } catch (e) {
+            if (e && e.status === 401) handleCheckSessionExpired(gen);
             if (!isCurrent(gen)) return requested.map((n) => ({ name: n, ok: false, message: "Session changed." }));
             const classified = classifyPreflightError(e, "Check failed.");
             const staleSelection = classified.kind === "stale";
@@ -1391,7 +1395,10 @@ async function runSync(mode) {
                 current: `Safety check ${safeCompleted}/${safeTotal}${current ? `: ${current}` : "..."}`,
             });
         });
-        if (!isCurrent(gen)) return;
+        if (!isCurrent(gen)) {
+            if (sessionExpired) setStatus("SESSION EXPIRED — PLEASE SIGN IN. Nothing was synchronized.", "error");
+            return;
+        }
         const failed = preflight.filter((item) => !item.ok);
         const repos = preflight.filter((item) => item.ok).map((item) => item.name);
         if (repos.length === 0) {
