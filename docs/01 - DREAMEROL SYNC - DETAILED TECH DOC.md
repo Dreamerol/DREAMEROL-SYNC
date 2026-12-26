@@ -113,7 +113,7 @@ Rate-limit counters are per process. Blocked requests return `429` with `Retry-A
 
 1. Fixed callback URL; no wildcard callback matching.
 2. Opt out of user-to-server token expiration — `token_policy.py:16-20` rejects `expires_in`, `refresh_token` and `refresh_token_expires_in`.
-3. Contents: read and write; Metadata: read-only. Workflows: read and write only when upstream changes `.github/workflows/` (otherwise GitHub answers `HTTP 422`).
+3. Minimum: Contents: read and write; Metadata: read-only. Optional: Workflows: read and write, only to sync upstream commits that change `.github/workflows/` (GitHub answers `HTTP 422` without it).
 4. App installed on the account/organization owning the forks; signed-in user must have write access.
 5. Leave `BROKER_TRUSTED_PROXIES` empty for direct loopback access.
 
