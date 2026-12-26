@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api.active_sync import ActiveSyncs
 from api.auth import WebAuthManager
+from api.remembered_sign_in import remembered_sign_in_from_env
 from api.routes import router
 from api.sync_history import SyncHistoryStore
 from auth_broker.client import DEFAULT_BROKER_URL
@@ -81,7 +82,8 @@ def _apply_security_headers(response, request: Request) -> None:
         )
 
 app.state.auth_manager = WebAuthManager(
-    os.getenv("BROKER_URL", DEFAULT_BROKER_URL)
+    os.getenv("BROKER_URL", DEFAULT_BROKER_URL),
+    remembered=remembered_sign_in_from_env(),
 )
 app.state.sync_history = SyncHistoryStore()
 app.state.active_syncs = ActiveSyncs()

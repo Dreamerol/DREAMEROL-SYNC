@@ -162,6 +162,8 @@ async def serve(apps, on_ready):
 
 
 def run_app(open_browser):
+    from dotenv import load_dotenv
+
     url = f"http://{HOST}:{DASHBOARD_PORT}/"
     if already_running():
         print(f"DREAMEROL SYNC is already running: {url}")
@@ -176,6 +178,10 @@ def run_app(open_browser):
     except StartError:
         broker_socket.close()
         raise
+
+    # Personal use on this computer: keep the sign-in, unless .env says otherwise.
+    load_dotenv(ROOT / ".env")
+    os.environ.setdefault("REMEMBER_SIGN_IN", "true")
 
     from api.app import app as dashboard
     from auth_broker.app import create_app
