@@ -35,9 +35,10 @@ class FakeElement {
     addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); }
     removeEventListener(type, handler) { this.listeners[type] = (this.listeners[type] || []).filter((h) => h !== handler); }
     querySelector(selector) { return ((this.queried ||= {})[selector] ||= new FakeElement()); }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) { return this.children.filter((c) => c.classList.contains(selector.slice(1))); }
     contains() { return false; }
-    focus() {}
+    focus() { globalThis.document.activeElement = this; }
+    fire(type, event = {}) { for (const h of [...(this.listeners[type] || [])]) h({ target: this, preventDefault() {}, ...event }); }
     click() { if (!this.disabled) for (const h of [...(this.listeners.click || [])]) h({ target: this }); }
     find(predicate) {
         for (const child of this.children) {
@@ -64,39 +65,95 @@ writeFileSync(join(copies, "utils.mjs"), readFileSync("DASHBOARD/utils.js", "utf
 writeFileSync(join(copies, "app.mjs"), readFileSync("DASHBOARD/app.js", "utf8").replace(/\.\/utils\.js\?v=\w+/, "./utils.mjs")
     .replace(/SYNC_POLL_MS = \d+/, "SYNC_POLL_MS = 1"));
 
+// The elements that index.html really has, with the state they start in.
+const markup = readFileSync("DASHBOARD/index.html", "utf8");
+const attribute = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+function buildPage() {
+    const elements = new Map();
+    for (const [tag, name] of markup.matchAll(/<(\w+)\s[^>]*>/g)) {
+        const id = attribute(tag, "id");
+        if (!id) continue;
+        const element = new FakeElement(name);
+        element.className = attribute(tag, "class") || "";
+        element.hidden = /\shidden\b/.test(tag);
+        element.disabled = /\sdisabled\b/.test(tag);
+        if (attribute(tag, "data-value")) element.dataset.value = attribute(tag, "data-value");
+        elements.set(id, element);
+    }
+    for (const [tag, text] of markup.matchAll(/<li role="option"[^>]*>([^<]*)/g)) {
+        const option = new FakeElement("li");
+        option.className = attribute(tag, "class");
+        option.dataset.value = attribute(tag, "data-value");
+        option.textContent = text;
+        elements.get("status-filter-menu").append(option);
+    }
+    return elements;
+}
+
+/** Request time limits that the dashboard set. With `fast` they run out at once. */
+export const clock = { limits: [], fast: false };
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (handler, delay, ...rest) => {
+    if (!(delay >= 10000)) return realSetTimeout(handler, delay, ...rest);
+    clock.limits.push(delay);
+    return clock.fast ? realSetTimeout(handler, 5, ...rest) : realSetTimeout(handler, delay, ...rest).unref();
+};
+
+/** Holds an answer back until the test opens the gate. */
+export function gate() {
+    let open;
+    const opened = new Promise((resolve) => { open = resolve; });
+    return { open, opened };
+}
+
 const storage = { localStorage: fakeStorage(), sessionStorage: fakeStorage() };
 let loads = 0;
 
 /** Load the dashboard. Loading again keeps browser storage, like pressing F5. */
 export async function openDashboard(api) {
-    const elements = new Map();
+    const elements = buildPage();
     const byId = (id) => {
-        if (!elements.has(id)) elements.set(id, new FakeElement());
+        if (!elements.has(id)) throw new Error(`index.html has no element with id "${id}"`);
         return elements.get(id);
     };
+    const visited = [];
     globalThis.HTMLElement = FakeElement;
     globalThis.document = Object.assign(new FakeElement("document"), {
-        getElementById: byId,
+        getElementById: (id) => elements.get(id) || null,
         createElement: (tag) => new FakeElement(tag),
         activeElement: null,
     });
     globalThis.window = Object.assign(new FakeElement("window"), storage, {
-        location: { origin: "http://localhost", assign() {} },
+        location: { origin: "http://localhost", assign: (url) => { visited.push(url); } },
     });
     const calls = [];
-    globalThis.fetch = async (url, options = {}) => {
+    globalThis.fetch = (url, options = {}) => new Promise((resolve, reject) => {
         const body = options.body ? JSON.parse(options.body) : null;
         calls.push({ url, body });
-        const { status = 200, data } = await api(url, body);
-        return { ok: status < 400, status, json: async () => structuredClone(data) };
-    };
+        options.signal?.addEventListener("abort", () => reject(options.signal.reason));
+        (async () => {
+            const { status = 200, data } = await api(url, body);
+            return { ok: status < 400, status, json: async () => structuredClone(data) };
+        })().then(resolve, reject);
+    });
     await import(`${pathToFileURL(join(copies, "app.mjs")).href}?load=${loads += 1}`);
 
     const row = (name) => byId("repo-list").children.find((li) => li.find((n) => n.className.startsWith("repo-name") && n.textContent === name));
     const retry = (name) => row(name).find((n) => n.className === "check-retry");
+    const checkbox = (name) => row(name).find((n) => n.type === "checkbox");
     const page = {
         calls,
+        visited,
         byId,
+        message: () => byId("status-message").textContent,
+        counters: () => ["stat-total", "stat-up-to-date", "stat-to-be-synced", "stat-unsyncable"].map((id) => byId(id).textContent),
+        rows: () => byId("repo-list").children.map((li) => li.find((n) => n.className.startsWith("repo-name")).textContent),
+        checkbox,
+        tick: (name, on = true) => { const box = checkbox(name); box.checked = on; box.fire("change"); },
+        /** What the page sent to /api/sync: checks and live syncs. */
+        sent: (from = 0) => calls.slice(from).filter((c) => c.url === "/api/sync").map((c) => c.body),
+        back: async (persisted) => { globalThis.window.fire("pageshow", { persisted }); await page.settle(); },
+        key: async (key) => { globalThis.document.fire("keydown", { key }); await page.settle(); },
         settle: async () => { for (let i = 0; i < 200; i += 1) await new Promise((r) => setImmediate(r)); },
         until: async (ready) => {
             const limit = Date.now() + 10000;
@@ -112,17 +169,20 @@ export async function openDashboard(api) {
         retry: async (name) => { retry(name).click(); await page.settle(); },
         click: async (id) => { byId(id).click(); await page.settle(); },
         syncAll: async () => { await page.click("sync-all-button"); await page.click("sync-confirm-confirm"); },
-        leave: () => { for (const h of globalThis.window.listeners.pagehide || []) h({}); },
+        leave: () => globalThis.window.fire("pagehide"),
     };
     await page.settle();
     return page;
 }
 
-/** A small stand-in for the API. `forks` maps a name to commits behind, or to an error text. */
+/** A small stand-in for the API. `forks` maps a name to commits behind, to {ahead, behind}, or to an error text. */
 export function fakeApi(forks, { merge = () => null, historySaved = true } = {}) {
-    const check = (name) => (typeof forks[name] === "string"
-        ? { repository: name, status: "error", message: forks[name] }
-        : { repository: name, status: forks[name] ? "behind" : "up-to-date", message: "", ahead_by: 0, behind_by: forks[name] });
+    const check = (name) => {
+        if (typeof forks[name] === "string") return { repository: name, status: "error", message: forks[name] };
+        const { ahead = 0, behind = 0 } = typeof forks[name] === "object" ? forks[name] : { behind: forks[name] };
+        const status = ahead ? (behind ? "diverged" : "ahead") : (behind ? "behind" : "up-to-date");
+        return { repository: name, status, message: "", ahead_by: ahead, behind_by: behind };
+    };
     let operations = 0;
     return (url, body) => {
         if (url === "/api/auth/status") return { data: { state: "AUTHENTICATED", account: "me" } };

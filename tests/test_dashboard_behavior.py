@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run_dashboard(script):
     process = subprocess.run(
         ["node", "--input-type=module", "-e",
-         "import {openDashboard, fakeApi} from './tests/dashboard_harness.mjs';\n" + script],
+         "import {openDashboard, fakeApi, clock, gate} from './tests/dashboard_harness.mjs';\n" + script],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -275,7 +275,7 @@ RUNNING_SYNC = """
             summary: {success: 2, skipped: 0, failed: 0, manual: 0}}];
         server.running = null;
     };
-    const buttons = ['sync-button', 'sync-all-button', 'refresh-button', 'signout-button', 'switch-account-button'];
+    const buttons = ['sync-button', 'sync-all-button', 'refresh-button', 'signout-button'];
     const locked = (page) => buttons.every((id) => page.byId(id).disabled);
     const message = (page) => page.byId('status-message').textContent;
     const count = (page) => page.byId('sync-progress-count').textContent;
@@ -456,3 +456,474 @@ def test_sign_in_that_expires_after_the_sync_does_not_say_that_nothing_was_synch
         console.log(JSON.stringify({message: page.byId('status-message').textContent, a: page.status('me/a')}));
     """)
     assert out == {"message": "SESSION EXPIRED — PLEASE SIGN IN", "a": "UP TO DATE"}
+
+
+# Counts the locked controls the user sees: the buttons and every checkbox.
+CONTROLS = """
+    const buttons = (page) => ['sync-button', 'sync-all-button', 'refresh-button', 'signout-button'].map((id) => !page.byId(id).disabled);
+    const boxes = (page) => page.rows().map((name) => page.checkbox(name)).filter(Boolean).map((box) => [!box.disabled, box.title || '']);
+"""
+
+
+def test_buttons_and_checkboxes_wait_until_the_checks_finish():
+    out = run_dashboard(CONTROLS + """
+        const api = fakeApi({'me/a': 1, 'me/b': 0});
+        const hold = gate();
+        const page = await openDashboard(async (url, body) => {
+            if (body && body.repositories) await hold.opened;
+            return api(url, body);
+        });
+        const look = () => ({buttons: buttons(page), boxes: boxes(page), message: page.message(),
+            progress: page.byId('preview-progress').hidden ? null : page.byId('preview-progress-count').textContent});
+        const checking = {...look(), status: page.status('me/a')};
+        hold.open();
+        await page.settle();
+        console.log(JSON.stringify({checking, done: look(), selectable: page.byId('sync-eligible-count').textContent}));
+    """)
+    checking = out["checking"]
+    assert checking["buttons"] == [False, False, False, True]
+    assert checking["boxes"] == [[False, "Available after checks finish."]] * 2
+    assert checking["progress"] == "0 / 2 checked, 2 pending"
+    assert checking["status"] == "CHECKING"
+    assert "Background checks continue" in checking["message"]
+    assert out["done"] == {
+        "buttons": [False, True, True, True],  # Nothing is selected yet, so SYNC CHOSEN stays off.
+        "boxes": [[True, ""]],
+        "message": "Check complete: 2 forks checked. No repositories were modified.",
+        "progress": None,
+    }
+    assert out["selectable"] == "1 SELECTABLE FORK"
+
+
+def test_checks_run_in_batches_and_a_missing_answer_is_unverified():
+    out = run_dashboard("""
+        const api = fakeApi(Object.fromEntries(Array.from({length: 25}, (_, i) => [`me/r${i}`, 1])));
+        const page = await openDashboard((url, body) => {
+            const response = api(url, body);
+            if (body && body.repositories) response.data.results = response.data.results.filter((r) => r.repository !== 'me/r3');
+            return response;
+        });
+        console.log(JSON.stringify({
+            batches: page.sent().filter((b) => b.repositories).map((b) => b.repositories.length),
+            missing: [page.status('me/r3'), page.text('me/r3'), !!page.checkbox('me/r3')],
+            other: page.status('me/r4'),
+            counters: page.counters(),
+            message: page.message(),
+        }));
+    """)
+    assert out["batches"] == [10, 10, 5]
+    assert out["missing"][0] == "UNVERIFIED!!!"
+    assert "No matching result returned." in out["missing"][1]
+    assert out["missing"][2] is False
+    assert out["other"] == "READY TO SYNC"
+    assert out["counters"] == ["25", "0", "24", "0"]
+    assert "1 check(s) unverified" in out["message"]
+
+
+def test_check_that_takes_too_long_shows_a_timeout_and_can_be_retried():
+    out = run_dashboard("""
+        const api = fakeApi({'me/slow': 1});
+        let stuck = true;
+        clock.fast = true;
+        const page = await openDashboard((url, body) => (stuck && body && body.repositories ? new Promise(() => {}) : api(url, body)));
+        await page.until(() => page.message().startsWith('Check incomplete'));
+        const timedOut = {status: page.status('me/slow'), text: page.text('me/slow'), canSync: !page.byId('sync-all-button').disabled};
+        stuck = false;
+        await page.retry('me/slow');
+        console.log(JSON.stringify({timedOut, after: page.status('me/slow'), canSync: !page.byId('sync-all-button').disabled}));
+    """)
+    assert out["timedOut"]["status"] == "UNVERIFIED!!!"
+    assert "Check timeout" in out["timedOut"]["text"]
+    assert out["timedOut"]["canSync"] is False
+    assert out["after"] == "READY TO SYNC"
+    assert out["canSync"] is True
+
+
+def test_lost_connection_during_the_checks_is_shown_on_the_fork():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1});
+        const page = await openDashboard((url, body) => { if (body && body.repositories) throw new TypeError('Failed to fetch'); return api(url, body); });
+        console.log(JSON.stringify([page.status('me/a'), page.text('me/a'), page.hasRetry('me/a')]));
+    """)
+    assert out[0] == "UNVERIFIED!!!"
+    assert "Network error: Could not reach the server." in out[1]
+    assert out[2] is True
+
+
+def test_time_limit_grows_with_the_batch_and_is_a_minute_before_a_sync():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi(Object.fromEntries(Array.from({length: 12}, (_, i) => [`me/r${i}`, 1]))));
+        const checks = clock.limits.splice(0);
+        await page.syncAll();
+        console.log(JSON.stringify({checks, safety: clock.limits}));
+    """)
+    assert out == {"checks": [200000, 40000], "safety": [60000, 60000]}
+
+
+def test_each_kind_of_fork_gets_its_label_counter_and_place_in_the_list():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({
+            'me/diverged': {ahead: 1, behind: 2}, 'me/ahead': {ahead: 3}, 'me/current': 0, 'me/behind': 4,
+        }));
+        console.log(JSON.stringify({
+            rows: page.rows().map((name) => [name, page.status(name), !!page.checkbox(name)]),
+            counters: page.counters(),
+            note: page.byId('ahead-note').hidden ? null : page.byId('ahead-note').textContent,
+        }));
+    """)
+    assert out["rows"][:2] == [["me/behind", "READY TO SYNC", True], ["me/current", "UP TO DATE", False]]
+    assert sorted(out["rows"][2:]) == [["me/ahead", "UNSYNCABLE", False], ["me/diverged", "UNSYNCABLE", False]]
+    assert out["counters"] == ["4", "1", "1", "2"]
+    assert out["note"] == "1 AHEAD-only fork(s) included in UNSYNCABLE; not auto-synced."
+
+
+def test_search_and_status_filter_choose_the_rows():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({'me/app': 1, 'me/site': 1, 'me/old': 0, 'me/mine': {ahead: 1}, 'me/failed': 'HTTP 403'}));
+        const menu = page.byId('status-filter-menu');
+        const choose = async (value) => {
+            await page.click('status-filter-trigger');
+            const opened = !menu.hidden;
+            menu.children.find((option) => option.dataset.value === value).click();
+            return [opened, menu.hidden, page.byId('status-filter-value').textContent, page.rows()];
+        };
+        const steps = {ready: await choose('to-be-synced'), current: await choose('up-to-date'), unsyncable: await choose('unsyncable'), all: await choose('all')};
+        page.byId('repo-search').value = 'SIT';
+        page.byId('repo-search').fire('input');
+        steps.search = page.rows();
+        await page.click('status-filter-trigger');
+        menu.fire('keydown', {key: 'Escape'});
+        steps.escape = [menu.hidden, document.activeElement === page.byId('status-filter-trigger')];
+        console.log(JSON.stringify(steps));
+    """)
+    assert out["ready"] == [True, True, "READY TO SYNC", ["me/app", "me/site"]]
+    assert out["current"] == [True, True, "UP TO DATE", ["me/old"]]
+    assert out["unsyncable"] == [True, True, "UNSYNCABLE", ["me/mine"]]
+    assert out["all"][:3] == [True, True, "ALL"] and len(out["all"][3]) == 5  # A failed check is only under ALL.
+    assert out["search"] == ["me/site"]
+    assert out["escape"] == [True, True]
+
+
+def test_fork_list_error_is_shown_instead_of_zero_counters():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1});
+        const page = await openDashboard((url, body) => (body
+            ? {status: 403, data: {detail: 'Could not load forks from GitHub (HTTP 403).'}} : api(url, body)));
+        console.log(JSON.stringify({message: page.message(), counters: page.counters(), attention: page.byId('summary-attention').textContent,
+            shown: !page.byId('summary-attention').hidden, canSync: !page.byId('sync-all-button').disabled, visited: page.visited}));
+    """)
+    assert out.pop("message").endswith("Could not load forks from GitHub (HTTP 403).")
+    assert out.pop("attention").endswith("Could not load forks from GitHub (HTTP 403).")
+    assert out == {"counters": ["—"] * 4, "shown": True, "canSync": False, "visited": []}
+
+
+def test_sign_in_that_expires_during_the_checks_keeps_the_rows_and_the_selection():
+    out = run_dashboard("""
+        const api = fakeApi(Object.fromEntries(Array.from({length: 25}, (_, i) => [`me/r${i}`, 1])));
+        let expired = false;
+        const answer = (url, body) => (expired && body && body.repositories && body.repositories.includes('me/r10')
+            ? {status: 401, data: {detail: 'The GitHub token is invalid.'}} : api(url, body));
+        const page = await openDashboard(answer);
+        page.tick('me/r1'); page.tick('me/r12');
+        const before = page.calls.length;
+        expired = true;
+        await page.click('refresh-button');
+        const told = {message: page.message(), checks: page.sent(before).filter((b) => b.repositories).length, rows: page.rows().length,
+            first: page.status('me/r1'), sync: !page.byId('sync-all-button').disabled, signOut: !page.byId('signout-button').disabled, visited: page.visited};
+        page.leave();
+        expired = false;
+        const again = await openDashboard(answer);
+        console.log(JSON.stringify({told, chosen: again.byId('sync-button').querySelector('.sync-title').textContent}));
+    """)
+    assert out["told"] == {
+        "message": "SESSION EXPIRED — PLEASE SIGN IN",
+        "checks": 2,  # The third batch is not tried with a rejected sign-in.
+        "rows": 25,
+        "first": "READY TO SYNC",
+        "sync": False,
+        "signOut": True,
+        "visited": [],
+    }
+    assert out["chosen"] == "SYNC CHOSEN (2)"
+
+
+def test_reload_shows_the_saved_rows_search_and_filter_while_checking_again():
+    out = run_dashboard("""
+        const forks = {'me/a': 1, 'me/b': 0, 'you/c': 1};
+        const first = await openDashboard(fakeApi(forks));
+        first.byId('repo-search').value = 'me/';
+        first.byId('repo-search').fire('input');
+        await first.click('status-filter-trigger');
+        first.byId('status-filter-menu').children.find((o) => o.dataset.value === 'to-be-synced').click();
+        first.leave();
+        forks['me/b'] = 2;
+        const api = fakeApi(forks);
+        const hold = gate();
+        const page = await openDashboard(async (url, body) => { if (body) await hold.opened; return api(url, body); });
+        const look = () => ({rows: page.rows(), search: page.byId('repo-search').value, filter: page.byId('status-filter-value').textContent});
+        const loading = {...look(), message: page.message()};
+        hold.open();
+        await page.settle();
+        console.log(JSON.stringify({loading, done: look()}));
+    """)
+    kept = {"search": "me/", "filter": "READY TO SYNC"}
+    assert out["loading"] == {"rows": ["me/a"], "message": "Loading fork list — no repositories will be modified.", **kept}
+    assert out["done"] == {"rows": ["me/a", "me/b"], **kept}
+
+
+def test_counters_of_the_last_sync_are_replaced_when_the_new_checks_finish():
+    out = run_dashboard("""
+        const forks = {'me/a': 1, 'me/b': 0};
+        const first = await openDashboard(fakeApi(forks));
+        await first.syncAll();
+        first.leave();
+        forks['me/a'] = 4;
+        const api = fakeApi(forks);
+        const hold = gate();
+        const page = await openDashboard(async (url, body) => { if (body && body.repositories) await hold.opened; return api(url, body); });
+        const checking = page.counters();
+        hold.open();
+        await page.settle();
+        console.log(JSON.stringify({checking, done: page.counters()}));
+    """)
+    assert out == {"checking": ["2", "2", "0", "0"], "done": ["2", "1", "1", "0"]}
+
+
+def test_page_shown_by_the_back_button_does_not_check_again():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1, 'me/b': 0});
+        const look = (page) => [page.calls.length, page.message(), page.counters(), !page.byId('preview-progress').hidden];
+        const page = await openDashboard(api);
+        const before = look(page);
+        await page.back(true);
+        const after = look(page);
+        const hold = gate();
+        const busy = await openDashboard(async (url, body) => { if (body && body.repositories) await hold.opened; return api(url, body); });
+        const checking = look(busy);
+        await busy.back(true);
+        const stillChecking = look(busy);
+        hold.open();
+        await busy.settle();
+        console.log(JSON.stringify({before, after, checking, stillChecking, done: busy.message()}));
+    """)
+    assert out["after"] == out["before"]
+    assert out["stillChecking"] == out["checking"]
+    assert out["checking"][3] is True
+    assert out["done"].startswith("Check complete: 2 forks checked.")
+
+
+def test_cancelled_confirmation_sends_nothing_and_unlocks_the_page():
+    out = run_dashboard(CONTROLS + """
+        const page = await openDashboard(fakeApi({'me/a': 1, 'me/b': 1}));
+        const before = page.calls.length;
+        const modal = page.byId('sync-confirm-modal');
+        const focused = (id) => document.activeElement === page.byId(id);
+        const ways = {button: () => page.click('sync-confirm-cancel'), outside: () => page.click('sync-confirm-backdrop'), escape: () => page.key('Escape')};
+        const steps = {};
+        for (const [name, cancel] of Object.entries(ways)) {
+            await page.click('sync-all-button');
+            const open = [!modal.hidden, focused('sync-confirm-confirm'), buttons(page), boxes(page)];
+            await page.key('a');
+            const otherKey = !modal.hidden;
+            await cancel();
+            steps[name] = {open, otherKey, closed: [modal.hidden, focused('sync-all-button'), buttons(page), boxes(page)]};
+        }
+        console.log(JSON.stringify({steps, text: page.byId('sync-confirm-message').textContent, sent: page.calls.length - before}));
+    """)
+    locked = [[False, "Available after sync finishes."]] * 2
+    for way in ("button", "outside", "escape"):
+        assert out["steps"][way] == {
+            "open": [True, True, [False] * 4, locked],
+            "otherKey": True,
+            "closed": [True, True, [False, True, True, True], [[True, ""]] * 2],
+        }, way
+    assert out["text"] == (
+        "You are about to synchronize all 2 eligible fork repositories.\n\n"
+        "This will update each fork from its upstream repository.\n\nProceed with synchronization?"
+    )
+    assert out["sent"] == 0
+
+
+def test_sync_chosen_checks_the_selected_fork_and_sends_one_live_request():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({'me/a': 1, 'me/b': 1}));
+        page.tick('me/a');
+        const before = page.calls.length;
+        await page.click('sync-button');
+        const text = page.byId('sync-confirm-message').textContent;
+        page.byId('sync-confirm-confirm').click();
+        page.byId('sync-confirm-confirm').click();
+        page.byId('sync-all-button').fire('click');
+        await page.settle();
+        console.log(JSON.stringify({text, sent: page.sent(before), message: page.message(), a: page.status('me/a'), b: page.status('me/b')}));
+    """)
+    assert out["text"].startswith("You are about to synchronize 1 selected eligible fork repositories.")
+    assert out["sent"] == [
+        {"dry_run": True, "repositories": ["me/a"]},
+        {"dry_run": False, "confirmation": "SYNC", "repositories": ["me/a"]},
+    ]
+    assert out["message"] == "SYNC CHOSEN: 1 synchronized, 0 skipped, 0 failed, 0 need attention."
+    assert (out["a"], out["b"]) == ("UP TO DATE", "READY TO SYNC")
+
+
+def test_sync_without_an_eligible_fork_explains_why_and_sends_nothing():
+    out = run_dashboard("""
+        const attempt = async (forks, button) => {
+            const page = await openDashboard(fakeApi(forks));
+            const before = page.calls.length;
+            page.byId(button).fire('click');
+            await page.settle();
+            return [page.message(), page.calls.length - before, page.byId('sync-confirm-modal').hidden];
+        };
+        console.log(JSON.stringify([await attempt({'me/a': 1}, 'sync-button'), await attempt({'me/a': {ahead: 1}}, 'sync-all-button')]));
+    """)
+    assert out == [
+        ["Select at least one READY TO SYNC fork. UNSYNCABLE forks cannot be auto-synced.", 0, True],
+        ["No READY TO SYNC forks are available. UNSYNCABLE forks cannot be auto-synced.", 0, True],
+    ]
+
+
+def test_everything_stays_locked_from_the_safety_check_to_the_end_of_the_sync():
+    out = run_dashboard(CONTROLS + """
+        const run = async (fails) => {
+            const api = fakeApi({'me/a': 1, 'me/b': 1});
+            const check = gate(), live = gate();
+            let syncing = false;
+            const page = await openDashboard(async (url, body) => {
+                if (syncing && body) await (body.dry_run ? check : live).opened;
+                if (fails && body && body.dry_run === false) return {status: 502, data: {detail: 'Could not reach GitHub.'}};
+                return api(url, body);
+            });
+            const look = () => ({buttons: buttons(page), boxes: boxes(page).every(([on]) => !on), message: page.message(),
+                panel: page.byId('sync-progress').hidden ? null : page.byId('sync-progress-count').textContent});
+            syncing = true;
+            await page.syncAll();
+            const preparing = look();
+            check.open();
+            await page.settle();
+            const running = look();
+            live.open();
+            await page.settle();
+            return {preparing, running, done: {...look(), boxes: boxes(page)}};
+        };
+        console.log(JSON.stringify({good: await run(false), bad: await run(true)}));
+    """)
+    for way in ("good", "bad"):
+        out[way]["preparing"].pop("panel")
+        assert out[way]["preparing"] == {
+            "buttons": [False] * 4, "boxes": True,
+            "message": "PREPARING SYNC... Safety check: 0/2 repositories.",
+        }
+        assert out[way]["running"] == {
+            "buttons": [False] * 4, "boxes": True, "panel": "0 / 2",
+            "message": "SYNC IN PROGRESS... SYNC ALL: 2 eligible fork(s).",
+        }
+    assert out["good"]["done"] == {
+        "buttons": [False, False, True, True], "boxes": [], "panel": None,
+        "message": "SYNC ALL: 2 synchronized, 0 skipped, 0 failed, 0 need attention.",
+    }
+    assert out["bad"]["done"].pop("message").startswith("Sync failed: Could not reach GitHub.")
+    assert out["bad"]["done"] == {"buttons": [False, True, True, True], "boxes": [[True, ""]] * 2, "panel": None}
+
+
+def test_fork_that_disappeared_is_left_out_and_the_others_are_checked_one_by_one():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1, 'me/gone': 1, 'me/b': 1});
+        const live = gate();
+        let gone = false;
+        const page = await openDashboard(async (url, body) => {
+            if (gone && body && body.dry_run && body.repositories.includes('me/gone')) {
+                return {status: 400, data: {detail: 'A selected repository is no longer an available fork for this account. Preview again.'}};
+            }
+            if (body && body.dry_run === false) await live.opened;
+            return api(url, body);
+        });
+        const before = page.calls.length;
+        gone = true;
+        await page.syncAll();
+        const message = page.message();
+        live.open();
+        await page.settle();
+        const sent = page.sent(before);
+        console.log(JSON.stringify({message, text: page.text('me/gone'),
+            checks: sent.filter((b) => b.dry_run).map((b) => b.repositories), live: sent.filter((b) => !b.dry_run).map((b) => b.repositories)}));
+    """)
+    assert sorted(out["checks"][0]) == ["me/a", "me/b", "me/gone"]
+    assert sorted(out["checks"][1:]) == [["me/a"], ["me/b"], ["me/gone"]]
+    assert [sorted(names) for names in out["live"]] == [["me/a", "me/b"]]
+    assert "Excluded before sync: me/gone [stale]." in out["message"]
+    assert "Safety rejection (stale selection)" in out["text"]
+
+
+def test_sync_does_not_start_when_no_fork_passes_the_safety_check():
+    out = run_dashboard("""
+        const attempt = async (answer) => {
+            const api = fakeApi({'me/a': 1, 'me/b': 1});
+            let syncing = false;
+            const page = await openDashboard((url, body) => (syncing && body ? answer() : api(url, body)));
+            const before = page.calls.length;
+            syncing = true;
+            await page.syncAll();
+            await page.until(() => page.message().startsWith('No selected'));
+            return {message: page.message(), sent: page.sent(before).map((b) => b.dry_run), panel: !page.byId('sync-progress').hidden};
+        };
+        const refused = await attempt(() => ({status: 502, data: {detail: 'Could not reach GitHub.'}}));
+        clock.fast = true;
+        const slow = await attempt(() => new Promise(() => {}));
+        console.log(JSON.stringify({refused, slow}));
+    """)
+    start = "No selected repository passed the final safety check (2 API/network/timeout check failure(s))."
+    for answer, reason in (
+        (out["refused"], "GitHub API/network error: HTTP 502: Could not reach GitHub."),
+        (out["slow"], "Network/timeout error: Check timeout"),
+    ):
+        assert answer["message"].startswith(start)
+        assert f"me/a: {reason}" in answer["message"]
+        assert answer["sent"] == [True]  # One check for the whole batch and no live request.
+        assert answer["panel"] is False
+
+
+def test_history_shows_only_the_latest_sync_with_every_result_and_its_time():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 0, 'me/b': 1});
+        const operation = (id, created_at, results) => ({operation_id: id, created_at, targets: results.map((r) => r.repository), results,
+            summary: {success: 1, skipped: 0, failed: 1, manual: 1}});
+        const operations = [
+            operation('op-2', new Date(2026, 11, 26, 16, 5).toISOString(), [
+                {repository: 'me/a', status: 'synced', message: 'Synced 1 upstream commit.'}, {repository: 'me/b', status: 'error', message: 'HTTP 403'}]),
+            operation('op-1', new Date(2026, 11, 20, 9, 0).toISOString(), [{repository: 'me/older', status: 'synced', message: 'Synced.'}]),
+        ];
+        const page = await openDashboard((url, body) => (url === '/api/history'
+            ? {data: {account: 'me', last_successful_sync: {}, operations}} : api(url, body)));
+        console.log(JSON.stringify({rows: page.byId('sync-history').children.map((li) => li.textContent), summary: page.byId('summary-status').textContent}));
+    """)
+    assert out["rows"] == [
+        "me/a: synced - Synced 1 upstream commit. (26.12.2026, 16:05)",
+        "me/b: error - HTTP 403 (26.12.2026, 16:05)",
+    ]
+    assert out["summary"] == "2 forks checked; last sync 1 synchronized, 1 failed."
+
+
+def test_answer_that_arrives_after_signing_out_changes_nothing():
+    out = run_dashboard("""
+        const api = fakeApi({'me/a': 1});
+        const hold = gate();
+        const page = await openDashboard(async (url, body) => {
+            if (url === '/api/auth/logout') return {data: {}};
+            if (body && body.repositories) await hold.opened;
+            return api(url, body);
+        });
+        await page.click('signout-button');
+        hold.open();
+        await page.settle();
+        console.log(JSON.stringify({visited: page.visited, rows: page.rows(), counters: page.counters()}));
+    """)
+    assert out == {"visited": ["http://localhost/?switch=1"], "rows": [], "counters": ["0"] * 4}
+
+
+def test_visitor_without_a_sign_in_is_sent_to_the_welcome_page():
+    out = run_dashboard("""
+        const page = await openDashboard(() => ({data: {state: 'SIGNED_OUT'}}));
+        console.log(JSON.stringify({visited: page.visited, calls: page.calls.map((c) => c.url)}));
+    """)
+    assert out == {"visited": ["http://localhost/?switch=1"], "calls": ["/api/auth/status"]}
