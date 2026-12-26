@@ -9,7 +9,7 @@
 
 <div align="center">
 
-<a href="https://github.com/Dreamerol">
+<a href="https://dreamerol.github.io/MIHAELA-KOSEVA-AI/">
   <img
     src="https://raw.githubusercontent.com/Dreamerol/DREAMEROL-SYNC/195b7c6ae98367453751f5a6593f9b6f359c9e3e/assets/dreamerol-sync-hero.png"
     width="100%"
