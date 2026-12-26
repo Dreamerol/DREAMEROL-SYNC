@@ -176,6 +176,15 @@ export async function openDashboard(api) {
 }
 
 /** A small stand-in for the API. `forks` maps a name to commits behind, to {ahead, behind}, or to an error text. */
+/** The next page opens in a new browser tab, which starts without the saved results. */
+export function newTab() { storage.sessionStorage = fakeStorage(); }
+
+/** Move the clock forward. */
+export function later(minutes) {
+    const now = Date.now;
+    Date.now = () => now() + minutes * 60000;
+}
+
 export function fakeApi(forks, { merge = () => null, historySaved = true } = {}) {
     const check = (name) => {
         if (typeof forks[name] === "string") return { repository: name, status: "error", message: forks[name] };

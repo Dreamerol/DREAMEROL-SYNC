@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run_dashboard(script):
     process = subprocess.run(
         ["node", "--input-type=module", "-e",
-         "import {openDashboard, fakeApi, clock, gate} from './tests/dashboard_harness.mjs';\n" + script],
+         "import {openDashboard, fakeApi, clock, gate, later, newTab} from './tests/dashboard_harness.mjs';\n" + script],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -23,13 +23,14 @@ def run_dashboard(script):
     return json.loads(process.stdout.strip().splitlines()[-1])
 
 
-def test_reload_checks_github_again_instead_of_showing_saved_state():
+def test_reload_checks_github_again_when_the_saved_results_are_old():
     out = run_dashboard("""
         const forks = {'me/a': 0};
         const first = await openDashboard(fakeApi(forks));
         const before = first.status('me/a');
         first.leave();
         forks['me/a'] = 5;
+        later(11);
         const second = await openDashboard(fakeApi(forks));
         console.log(JSON.stringify({before, after: second.status('me/a'), text: second.text('me/a')}));
     """)
@@ -38,7 +39,7 @@ def test_reload_checks_github_again_instead_of_showing_saved_state():
     assert "5 behind" in out["text"]
 
 
-def test_reload_after_sync_also_rechecks_the_synced_forks():
+def test_old_results_of_a_sync_are_checked_again_after_a_reload():
     out = run_dashboard("""
         const forks = {'me/a': 1};
         const first = await openDashboard(fakeApi(forks));
@@ -46,6 +47,7 @@ def test_reload_after_sync_also_rechecks_the_synced_forks():
         const synced = first.status('me/a');
         first.leave();
         forks['me/a'] = 2;
+        later(11);
         const second = await openDashboard(fakeApi(forks));
         console.log(JSON.stringify({synced, after: second.status('me/a')}));
     """)
@@ -107,6 +109,7 @@ def test_fork_whose_sync_failed_stays_in_the_counters_also_after_a_reload():
             message: first.byId('status-message').textContent, canSync: !first.byId('sync-all-button').disabled};
         first.leave();
         release = () => {};
+        later(11);
         const page = await openDashboard(slowList);
         const loading = {counters: counters(page), message: page.byId('status-message').textContent};
         release();
@@ -273,7 +276,7 @@ RUNNING_SYNC = """
     const finish = () => {
         forks['me/a'] = 0; forks['me/b'] = 0;
         const results = ['me/a', 'me/b'].map((repository) => ({repository, status: 'synced', message: 'Synced.'}));
-        server.operations = [{operation_id: 'op-9', created_at: '2026-12-26T12:00:00Z', targets: ['me/a', 'me/b'], results,
+        server.operations = [{operation_id: 'op-9', created_at: new Date(Date.now()).toISOString(), targets: ['me/a', 'me/b'], results,
             summary: {success: 2, skipped: 0, failed: 0, manual: 0}}];
         server.running = null;
     };
@@ -296,12 +299,12 @@ def test_reload_during_a_sync_keeps_showing_it_until_the_result_arrives():
         await page.until(() => count(page) === '1 / 2');
         const middle = {locked: locked(page), checks: page.calls.filter((c) => c.url === '/api/sync').length};
         finish();
-        await page.until(() => message(page).startsWith('Check complete'));
+        await page.until(() => message(page).startsWith('Saved results'));
         await page.settle();
         console.log(JSON.stringify({early, middle, after: {
             panel: !page.byId('sync-progress').hidden, message: message(page), a: page.status('me/a'),
             history: page.byId('sync-history').textContent, signout: page.byId('signout-button').disabled,
-            live: page.calls.filter((c) => c.body && c.body.dry_run === false).length,
+            counters: page.counters(), requests: page.sent().length,
         }}));
     """)
     assert out["early"]["locked"] is True
@@ -311,11 +314,122 @@ def test_reload_during_a_sync_keeps_showing_it_until_the_result_arrives():
     assert out["middle"] == {"locked": True, "checks": 0}
     after = out["after"]
     assert after["panel"] is False
-    assert after["message"] == "Check complete: 3 forks checked. Last sync result: 2 synchronized, 0 failed."
+    assert after["message"].endswith(": 3 forks. Last sync result: 2 synchronized, 0 failed. Press REFRESH to check GitHub again.")
+    assert after["counters"] == ["3", "3", "0", "0"]
     assert after["a"] == "UP TO DATE"
     assert "me/a: synced" in after["history"]
     assert after["signout"] is False
-    assert after["live"] == 0
+    assert after["requests"] == 0  # The result is kept: no fork is checked or synchronized again.
+
+
+@pytest.mark.parametrize("ends", ["while the page reloads", "after a long time"])
+def test_reload_during_the_own_sync_keeps_its_result_without_counting_again(ends):
+    out = run_dashboard(RUNNING_SYNC + "const quick = " + json.dumps(ends == "while the page reloads") + ";" + """
+        const first = await openDashboard((url, body) => (body && body.dry_run === false ? new Promise(() => {}) : withSync(url, body)));
+        await first.syncAll();
+        const syncing = message(first);
+        start(0);
+        first.leave();
+        if (quick) finish();
+        const page = await openDashboard(withSync);
+        if (!quick) {
+            await page.until(() => count(page) === '0 / 2');
+            later(25);
+            finish();
+        }
+        await page.until(() => message(page).startsWith('Saved results'));
+        const look = (p) => ({counters: p.counters(), a: p.status('me/a'), requests: p.sent().length, checking: !p.byId('preview-progress').hidden,
+            refresh: !p.byId('refresh-button').disabled, result: message(p).includes('2 synchronized, 0 failed')});
+        const kept = look(page);
+        page.leave();
+        const again = look(await openDashboard(withSync));
+        console.log(JSON.stringify({syncing, kept, again}));
+        process.exit(0);  // The first page still waits for its sync.
+    """)
+    kept = {"counters": ["3", "3", "0", "0"], "a": "UP TO DATE", "requests": 0, "checking": False, "refresh": True, "result": True}
+    assert out["syncing"].startswith("SYNC IN PROGRESS")
+    assert out["kept"] == kept
+    assert out["again"] == kept
+
+
+def test_reload_during_a_sync_checks_only_the_fork_that_failed():
+    out = run_dashboard(RUNNING_SYNC + """
+        const first = await openDashboard(withSync);
+        start(0);
+        first.leave();
+        const page = await openDashboard(withSync);
+        await page.until(() => count(page) === '0 / 2');
+        finish();
+        forks['me/b'] = 1;
+        server.operations[0].results[1] = {repository: 'me/b', status: 'error', message: 'HTTP 403: blocked'};
+        server.operations[0].summary = {success: 1, skipped: 0, failed: 1, manual: 1};
+        await page.until(() => message(page).startsWith('Saved results'));
+        console.log(JSON.stringify({sent: page.sent(), counters: page.counters(), b: page.status('me/b'), text: page.text('me/b'),
+            canSync: !page.byId('sync-all-button').disabled}));
+    """)
+    assert out["sent"] == [{"dry_run": True, "repositories": ["me/b"]}]
+    assert out["counters"] == ["3", "2", "1", "0"]
+    assert out["b"] == "READY TO SYNC"
+    assert "Last sync failed: HTTP 403: blocked" in out["text"]
+    assert out["canSync"] is True
+
+
+def test_sync_whose_result_is_unknown_after_a_reload_is_checked_again():
+    out = run_dashboard(RUNNING_SYNC + """
+        const first = await openDashboard((url, body) => (body && body.dry_run === false ? new Promise(() => {}) : withSync(url, body)));
+        await first.syncAll();
+        first.leave();
+        forks['me/a'] = 0;
+        const page = await openDashboard(withSync);
+        await page.until(() => message(page).startsWith('Check complete'));
+        console.log(JSON.stringify({a: page.status('me/a'), b: page.status('me/b')}));
+        process.exit(0);
+    """)
+    assert out == {"a": "UP TO DATE", "b": "READY TO SYNC"}
+
+
+def test_reload_keeps_the_results_of_a_finished_check_until_refresh_is_pressed():
+    out = run_dashboard("""
+        const forks = {'me/a': 1, 'me/b': 0};
+        const api = fakeApi(forks);
+        const old = {operation_id: 'op-old', created_at: '2026-12-01T10:00:00Z', targets: ['me/a'],
+            results: [{repository: 'me/a', status: 'synced', message: 'Synced.'}], summary: {success: 1, skipped: 0, failed: 0, manual: 0}};
+        let operations = [];
+        const answer = (url, body) => (url === '/api/history' ? {data: {account: 'me', last_successful_sync: {}, operations}} : api(url, body));
+        const first = await openDashboard(answer);
+        first.leave();
+        forks['me/b'] = 3;
+        operations = [old];
+        const page = await openDashboard(answer);
+        const kept = {message: page.message(), counters: page.counters(), a: page.status('me/a'), requests: page.sent().length, canSync: !page.byId('sync-all-button').disabled};
+        await page.click('refresh-button');
+        console.log(JSON.stringify({kept, refreshed: page.counters(), message: page.message()}));
+    """)
+    kept = out["kept"]
+    assert kept.pop("message").startswith("Saved results from ")
+    # A sync from before the check does not change the newer rows.
+    assert kept == {"counters": ["2", "1", "1", "0"], "a": "READY TO SYNC", "requests": 0, "canSync": True}
+    assert out["refreshed"] == ["2", "0", "2", "0"]
+    assert out["message"].startswith("Check complete: 2 forks checked.")
+
+
+def test_reload_while_refresh_is_loading_still_checks_every_fork():
+    out = run_dashboard("""
+        const forks = {'me/a': 1, 'me/b': 0};
+        const api = fakeApi(forks);
+        let stuck = false;
+        const first = await openDashboard((url, body) => (stuck && body ? new Promise(() => {}) : api(url, body)));
+        stuck = true;
+        await first.click('refresh-button');
+        const loading = first.message();
+        first.leave();
+        forks['me/b'] = 2;
+        const page = await openDashboard(api);
+        console.log(JSON.stringify({loading, counters: page.counters()}));
+        process.exit(0);  // The first page still waits for its fork list.
+    """)
+    assert out["loading"].startswith("Loading fork list")
+    assert out["counters"] == ["2", "0", "2", "0"]
 
 
 def test_following_a_sync_survives_a_lost_connection():
@@ -356,7 +470,7 @@ def test_reload_during_the_safety_check_says_that_nothing_started():
         first.leave();
         hold = false;
         const page = await openDashboard(slow);
-        await page.until(() => message(page).startsWith('Check complete'));
+        await page.until(() => message(page).startsWith('Saved results'));
         const told = message(page);
         page.leave();
         const again = await openDashboard(slow);
@@ -380,7 +494,7 @@ def test_second_tab_follows_the_running_sync_instead_of_starting_another():
         await page.until(() => count(page) === '1 / 2');
         const following = locked(page);
         finish();
-        await page.until(() => message(page).startsWith('Check complete'));
+        await page.until(() => message(page).startsWith('Saved results'));
         console.log(JSON.stringify({following, message: message(page)}));
     """)
     assert out["following"] is True
@@ -664,6 +778,7 @@ def test_reload_shows_the_saved_rows_search_and_filter_while_checking_again():
         first.byId('status-filter-menu').children.find((o) => o.dataset.value === 'to-be-synced').click();
         first.leave();
         forks['me/b'] = 2;
+        later(11);
         const api = fakeApi(forks);
         const hold = gate();
         const page = await openDashboard(async (url, body) => { if (body) await hold.opened; return api(url, body); });
@@ -685,6 +800,7 @@ def test_counters_of_the_last_sync_are_replaced_when_the_new_checks_finish():
         await first.syncAll();
         first.leave();
         forks['me/a'] = 4;
+        later(11);
         const api = fakeApi(forks);
         const hold = gate();
         const page = await openDashboard(async (url, body) => { if (body && body.repositories) await hold.opened; return api(url, body); });
@@ -705,6 +821,7 @@ def test_page_shown_by_the_back_button_does_not_check_again():
         await page.back(true);
         const after = look(page);
         const hold = gate();
+        newTab();
         const busy = await openDashboard(async (url, body) => { if (body && body.repositories) await hold.opened; return api(url, body); });
         const checking = look(busy);
         await busy.back(true);
@@ -776,6 +893,7 @@ def test_sync_chosen_checks_the_selected_fork_and_sends_one_live_request():
 def test_sync_without_an_eligible_fork_explains_why_and_sends_nothing():
     out = run_dashboard("""
         const attempt = async (forks, button) => {
+            newTab();
             const page = await openDashboard(fakeApi(forks));
             const before = page.calls.length;
             page.byId(button).fire('click');
@@ -793,6 +911,7 @@ def test_sync_without_an_eligible_fork_explains_why_and_sends_nothing():
 def test_everything_stays_locked_from_the_safety_check_to_the_end_of_the_sync():
     out = run_dashboard(CONTROLS + """
         const run = async (fails) => {
+            newTab();
             const api = fakeApi({'me/a': 1, 'me/b': 1});
             const check = gate(), live = gate();
             let syncing = false;
@@ -876,6 +995,7 @@ def test_fork_that_disappeared_is_left_out_and_the_others_are_checked_one_by_one
 def test_sync_does_not_start_when_no_fork_passes_the_safety_check():
     out = run_dashboard("""
         const attempt = async (answer) => {
+            newTab();
             const api = fakeApi({'me/a': 1, 'me/b': 1});
             let syncing = false;
             const page = await openDashboard((url, body) => (syncing && body ? answer() : api(url, body)));

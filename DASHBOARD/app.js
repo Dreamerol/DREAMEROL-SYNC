@@ -34,6 +34,8 @@ const BATCH_CHECK_SIZE = 10;
 const CHECK_TIMEOUT_MS = 20000;
 const PREFLIGHT_TIMEOUT_MS = 60000;
 const SYNC_POLL_MS = 1500;
+// A page reload within this time shows the saved results instead of checking every fork again.
+const SAVED_RESULTS_MS = 10 * 60 * 1000;
 const SYNC_PREPARING_KEY_PREFIX = "dreamerol.syncPreparing";
 const LAST_OPERATION_KEY_PREFIX = "dreamerol.lastOperation";
 const SELECTION_KEY_PREFIX = "dreamerol.selection";
@@ -158,6 +160,8 @@ let authoritativeOperations = [];
 let currentAccount = "";
 let sessionExpired = false;
 let reloadNote = "";
+let resultsAt = 0; // When the last complete check or sync ended; 0 while the rows are not confirmed.
+let syncResultPending = false; // A sync was sent and its result is not in the rows yet.
 
 function isCurrent(gen) { return gen === sessionGeneration; }
 
@@ -289,6 +293,8 @@ function saveDashboardSnapshot({ force = false } = {}) {
             history,
             checkedCount,
             previewTotal,
+            resultsAt,
+            syncResultPending,
             forkFlagErrors,
             listError,
             statusFilter: getFilterValue(),
@@ -331,6 +337,8 @@ function restoreDashboardSnapshot(snapshot) {
     history = Array.isArray(snapshot.history) ? snapshot.history : [];
     checkedCount = Number.isFinite(snapshot.checkedCount) ? snapshot.checkedCount : repositories.length;
     previewTotal = Number.isFinite(snapshot.previewTotal) ? snapshot.previewTotal : repositories.length;
+    resultsAt = Number.isFinite(snapshot.resultsAt) ? snapshot.resultsAt : 0;
+    syncResultPending = !!snapshot.syncResultPending;
     forkFlagErrors = Array.isArray(snapshot.forkFlagErrors) ? snapshot.forkFlagErrors : [];
     if (statusMessage) {
         statusMessage.textContent = typeof snapshot.statusText === "string" ? snapshot.statusText : "";
@@ -626,6 +634,8 @@ function resetDashboardState({ clearOperation = false } = {}) {
     selected = new Set();
     checkedCount = 0;
     previewTotal = 0;
+    resultsAt = 0;
+    syncResultPending = false;
     previewInFlight = false;
     backgroundScanActive = false;
     listError = "";
@@ -862,6 +872,8 @@ async function preview({ auto = false } = {}) {
     abortActivePreview();
     checkedCount = 0;
     previewTotal = 0;
+    resultsAt = 0;
+    syncResultPending = false;
     checkingSet = new Set();
     forkFlagErrors = [];
     if (repositories.length > 0) {
@@ -953,6 +965,12 @@ async function refreshChecks() {
     reloadNote = "";
     if (lastOperation) lastOperation = { ...lastOperation, source: "restored" };
     await preview({ auto: false });
+}
+
+function lastSyncNote() {
+    return lastOperation
+        ? ` Last sync result: ${lastOperation.summary.success} synchronized, ${lastOperation.summary.failed} failed.`
+        : " No repositories were modified.";
 }
 
 async function runBackgroundChecks(gen, auto = false) {
@@ -1056,9 +1074,8 @@ async function runBackgroundChecks(gen, auto = false) {
         const countSummary = checkingIncomplete
             ? `${counts.up_to_date} up to date, ${counts.to_be_synced} READY TO SYNC, ${counts.unsyncable} unsyncable, ${unverified} unverified`
             : `${counts.up_to_date} up to date, ${counts.to_be_synced} READY TO SYNC, ${counts.unsyncable} unsyncable`;
-        const modificationNote = lastOperation
-            ? ` Last sync result: ${lastOperation.summary.success} synchronized, ${lastOperation.summary.failed} failed.`
-            : " No repositories were modified.";
+        if (!checkingIncomplete) resultsAt = Date.now();
+        const modificationNote = lastSyncNote();
         const reloadedNote = reloadNote ? ` ${reloadNote}` : "";
         setStatus(
             checkingIncomplete
@@ -1427,6 +1444,7 @@ async function runSync(mode) {
             : `SYNC IN PROGRESS... SYNC CHOSEN: ${repos.length} selected fork(s).`) + excludedNote, "loading");
         const countsBefore = computeDashboardCounts(repositories);
         markSyncPreparing(false);
+        syncResultPending = true;
         const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
         if (!submission.submitted) return;
         const data = submission.result;
@@ -1446,6 +1464,8 @@ async function runSync(mode) {
         addHistory({ summary: historySummary });
         await recheckFailedForks(gen, results);
         if (!isCurrent(gen)) return;
+        syncResultPending = false;
+        resultsAt = Date.now();
         if (data.history_saved === false) {
             authoritativeOperations = [];
             renderHistory();
@@ -1497,6 +1517,7 @@ async function followRunningSync(gen, running) {
     const operationId = running.operation_id;
     let offline = false;
     syncInFlight = true;
+    syncResultPending = true;
     setBusyUI();
     renderRepos();
     try {
@@ -1551,6 +1572,52 @@ async function restoreAuthoritativeOperation(gen) {
     return running;
 }
 
+/**
+ * After a page reload, show the saved rows together with the sync results that
+ * arrived since. Returns false when GitHub has to be asked again: the rows are
+ * old or incomplete, or a sync ended without a saved result.
+ */
+async function keepSavedResults(gen, knownOperation) {
+    if (!resultsAt) return false;
+    const knownId = knownOperation ? knownOperation.operationId : "";
+    const since = Math.max(resultsAt, (knownOperation && Date.parse(knownOperation.createdAt)) || 0);
+    // The server saves whole seconds, newest first.
+    const newer = authoritativeOperations
+        .filter((op) => op.operation_id !== knownId && Array.isArray(op.results)
+            && Date.parse(op.created_at) >= Math.floor(since / 1000) * 1000)
+        .reverse();
+    const latest = newer[newer.length - 1];
+    if (syncResultPending && !latest) return false;
+    const savedAt = syncResultPending ? Date.parse(latest.created_at) : resultsAt;
+    if (Date.now() - savedAt >= SAVED_RESULTS_MS) return false;
+
+    for (const op of newer) repositories = mergeOperationResults(repositories, op.results, op.created_at).repositories;
+    operationCounts = null;
+    operationStatusText = "";
+    if (latest) {
+        operationLock = true;
+        setBusyUI();
+        try {
+            await recheckFailedForks(gen, latest.results);
+        } finally {
+            if (isCurrent(gen)) operationLock = false;
+        }
+        if (!isCurrent(gen)) return true;
+        resultsAt = Date.now();
+    }
+    syncResultPending = false;
+    setBusyUI();
+    updateStats();
+    renderRepos();
+    updateSelectionUI();
+    setStatus(
+        `Saved results from ${formatHistoryTimestamp(new Date(resultsAt).toISOString())}: ${computeDashboardCounts(repositories).total} forks.${lastSyncNote()} Press REFRESH to check GitHub again.${reloadNote ? ` ${reloadNote}` : ""}`,
+        reloadNote ? "warning" : "",
+    );
+    saveDashboardSnapshot();
+    return true;
+}
+
 async function initDashboard({ force = false } = {}) {
     if (syncInFlight || operationLock) return;
     if (previewInFlight && !force) return;
@@ -1595,6 +1662,7 @@ async function initDashboard({ force = false } = {}) {
         selected = loadSelection();
         applyOperation(storedOperation, { source: "restored" });
     }
+    const knownOperation = lastOperation;
     const running = await restoreAuthoritativeOperation(gen);
     if (syncInFlight || operationLock) return;
     if (!isCurrent(gen)) return;
@@ -1603,6 +1671,7 @@ async function initDashboard({ force = false } = {}) {
     else if (wasSyncPreparing()) reloadNote = "The page was reloaded during the safety check, so the synchronization did not start. Start it again.";
     markSyncPreparing(false);
     if (!isCurrent(gen)) return;
+    if (restoredSnapshot && await keepSavedResults(gen, knownOperation)) return;
     await preview({ auto: true });
 }
 
