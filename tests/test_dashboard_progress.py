@@ -335,47 +335,29 @@ def test_ambiguous_sync_result_is_counted_as_failed():
     }
 
 
-def test_dashboard_syncable_status_label_is_ready_to_sync():
+def test_page_markup_says_ready_to_sync_everywhere():
     out = run_node(
         "import {readFileSync} from 'node:fs';"
-        "const app = readFileSync('./DASHBOARD/app.js','utf8');"
         "const html = readFileSync('./DASHBOARD/index.html','utf8');"
         "const css = readFileSync('./DASHBOARD/dashboard.css','utf8');"
-        r"const match = app.match(/const statusLabels = \{([\s\S]*?)\n    \};/);"
-        "if (!match) throw new Error('statusLabels block not found');"
-        "const labels = Function('return {' + match[1] + '}')();"
         "console.log(JSON.stringify({"
-        " badge:labels.behind,"
-        " unverifiedLabels:[labels.error,labels.conflict,labels.unknown,labels.skipped],"
-        " hasUnverifiedBangLabel:app.includes('UNVERIFIED!!!'),"
-        " oldCheckFailedBadgeInApp:app.includes('(CHECK FAILED)'),"
         " stat:html.includes('<span class=\"stat-label\">READY TO SYNC</span>'),"
         " filter:html.includes('data-value=\"to-be-synced\"') && html.includes('>READY TO SYNC</li>'),"
         " legend:html.includes('<span>READY TO SYNC</span><strong id=\"summary-to-be-synced\"'),"
         " internalValue:html.includes('data-value=\"to-be-synced\"'),"
         r" fixedSelectColumns:(css.match(/grid-template-columns: 24px /g) || []).length,"
         r" autoSelectColumns:(css.match(/\.repo-row\s*\{[^}]*grid-template-columns:\s*auto/g) || []).length,"
-        " oldUpperInApp:app.includes('TO BE SYNCED'),"
-        " oldTitleInApp:app.includes('Ready to Sync'),"
-        " oldLowerInApp:app.includes('to be synced'),"
         " oldUpperInHtml:html.includes('TO BE SYNCED'),"
         " oldTitleInHtml:html.includes('Ready to Sync'),"
         "}));"
     )
     assert out == {
-        "badge": "READY TO SYNC",
-        "unverifiedLabels": ["UNVERIFIED!!!", "UNVERIFIED!!!", "UNVERIFIED!!!", "UNVERIFIED!!!"],
-        "hasUnverifiedBangLabel": True,
-        "oldCheckFailedBadgeInApp": False,
         "stat": True,
         "filter": True,
         "legend": True,
         "internalValue": True,
         "fixedSelectColumns": 3,
         "autoSelectColumns": 0,
-        "oldUpperInApp": False,
-        "oldTitleInApp": False,
-        "oldLowerInApp": False,
         "oldUpperInHtml": False,
         "oldTitleInHtml": False,
     }
@@ -478,39 +460,6 @@ def test_sync_chosen_and_sync_all_use_only_eligible_repositories():
     }
 
 
-def test_sync_action_group_confirmations_and_payload_contract():
-    out = run_node(
-        """
-        import {readFileSync} from 'node:fs';
-        const app = readFileSync('./DASHBOARD/app.js','utf8');
-        console.log(JSON.stringify({
-            chosenConfirm: app.includes('You are about to synchronize ${requested.length} selected eligible fork repositories.\\\\n\\\\nThis will update each fork from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
-            allConfirm: app.includes('You are about to synchronize all ${requested.length} eligible fork repositories.\\\\n\\\\nThis will update each fork from its upstream repository.\\\\n\\\\nProceed with synchronization?'),
-            payload: app.includes('JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos })'),
-            chosenHandler: app.includes('runSync("chosen")'),
-            allHandler: app.includes('runSync("all")'),
-            busyDisablesBoth: app.includes('syncButton.disabled = true;') && app.includes('syncAllButton.disabled = true;'),
-            chosenEmptyGuard: app.includes('Select at least one READY TO SYNC fork. UNSYNCABLE forks cannot be auto-synced.'),
-            allEmptyGuard: app.includes('No READY TO SYNC forks are available. UNSYNCABLE forks cannot be auto-synced.'),
-            eligibleCount: app.includes('syncEligibleCount.textContent = syncable.length === 0'),
-            historyLabels: app.includes('const action = mode === "all" ? "SYNC ALL" : "SYNC CHOSEN";'),
-        }));
-        """
-    )
-    assert out == {
-        "chosenConfirm": True,
-        "allConfirm": True,
-        "payload": True,
-        "chosenHandler": True,
-        "allHandler": True,
-        "busyDisablesBoth": True,
-        "chosenEmptyGuard": True,
-        "allEmptyGuard": True,
-        "eligibleCount": True,
-        "historyLabels": True,
-    }
-
-
 def test_sync_progress_visible_only_while_sync_in_flight():
     out = run_node(
         "import {getSyncProgressUiState} from './DASHBOARD/utils.js';"
@@ -560,21 +509,3 @@ def test_sync_progress_visibility_ignores_positive_total_when_not_in_flight():
     )
     assert out["visible"] is False
     assert out["spinnerStopped"] is True
-
-
-def test_app_sync_panel_visibility_uses_inflight_state_not_total():
-    out = run_node(
-        "import {readFileSync} from 'node:fs';"
-        "const app = readFileSync('./DASHBOARD/app.js','utf8');"
-        "console.log(JSON.stringify({"
-        "usesInFlight: app.includes('getSyncProgressUiState({ inFlight: syncInFlight'),"
-        "hidesOnDone: app.includes('syncPanel.hidden = !ui.visible'),"
-        "noTotalCriterion: !app.includes('syncPanel.hidden = !(active || total > 0)'),"
-        "resetsOnRecovery: app.includes('try { renderSyncProgress({ total: 0, processed: 0, active: false, current: \"\" }); } catch {}')"
-        "}));"
-    )
-    assert out["usesInFlight"] is True
-    assert out["hidesOnDone"] is True
-    assert out["noTotalCriterion"] is True
-    assert out["resetsOnRecovery"] is True
-

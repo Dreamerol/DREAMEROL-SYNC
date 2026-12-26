@@ -42,8 +42,10 @@ try {
             $failures.Add("JavaScript syntax")
         }
         else {
-            Invoke-Check "JavaScript syntax" {
-                & node --check web/app.js
+            foreach ($file in @("web/app.js", "DASHBOARD/app.js", "DASHBOARD/utils.js", "DASHBOARD/theme_guard.js", "tests/dashboard_harness.mjs")) {
+                Invoke-Check "JavaScript syntax: $file" {
+                    & node --check $file
+                }
             }
         }
     }
