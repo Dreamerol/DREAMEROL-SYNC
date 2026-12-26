@@ -295,7 +295,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 | BFCache | `handlePageShowRestore()` preserves counters/results and prevents duplicate batch runs |
 | Theme isolation | `DASHBOARD/theme_guard.js` with `@layer dreamerol-guard` neutralizes injected third-party dark-theme CSS |
 | Session expiry | 401 during checks, including the final safety check before a sync, shows `SESSION EXPIRED — PLEASE SIGN IN` without redirect and stops the remaining checks; sync buttons remain disabled until a valid session and completed checks |
-| Sync actions | Green `SYNC CHOSEN` and red `SYNC ALL`, separate confirmations, empty-selection guards, busy-state blocking |
+| Sync actions | Pink `SYNC CHOSEN` (`#DB26F2`, purple `#B800FF` while nothing is selected) and green `SYNC ALL` (`#3DB31A`), separate confirmations, empty-selection guards, busy-state blocking |
 | Cache control | Versioned asset URLs such as `?v=20261122s` and `?v=20261121d` to defeat stale browser CSS/JS |
 
 ---

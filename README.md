@@ -287,7 +287,7 @@ If you refresh during the short safety check before the synchronization, nothing
 
 <a href="https://github.com/apps/dreamerol-sync">
   <img
-    src="https://raw.githubusercontent.com/architectquant/DREAMEROL-SYNC/e1a60ae99746c1a464849bda1ae1f6d82e1b6a7e/assets/SCREENSHOT1.png"
+    src="assets/SCREENSHOT1.jpg"
     width="100%"
     alt="Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Software Engineering, AI Engineer, Applied Machine Learning, Data Science, Software Engineer, Backend Engineer, REST APIs, Python, C++, Java, SQL, Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Sofia "
   />
@@ -307,7 +307,7 @@ If you refresh during the short safety check before the synchronization, nothing
 
 <a href="https://github.com/apps/dreamerol-sync">
   <img
-    src="https://raw.githubusercontent.com/architectquant/DREAMEROL-SYNC/8afeb5b942c36bf9e8ff1f53b4381569d24f4ae6/assets/SCREENSHOT3.png"
+    src="assets/SCREENSHOT3.jpg"
     width="100%"
     alt="Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Software Engineering, AI Engineer, Applied Machine Learning, Data Science, Software Engineer, Backend Engineer, REST APIs, Python, C++, Java, SQL, Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Sofia "
   />
@@ -331,7 +331,7 @@ If you refresh during the short safety check before the synchronization, nothing
 
 <a href="https://github.com/apps/dreamerol-sync">
   <img
-    src="https://raw.githubusercontent.com/architectquant/DREAMEROL-SYNC/6f69ec9b0eef62a401ee4014e8f5e7d533235eff/assets/SCREENSHOT2.png"
+    src="assets/SCREENSHOT2.jpg"
     width="100%"
     alt="Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Software Engineering, AI Engineer, Applied Machine Learning, Data Science, Software Engineer, Backend Engineer, REST APIs, Python, C++, Java, SQL, Mihaela Koseva (Михаела Косева), Sofia University (Софийски университет), Sofia "
   />
