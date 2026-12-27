@@ -75,7 +75,7 @@ Browser ──► /api/* (8001) ──► WebAuthManager ──► Broker /auth/
 | `DASHBOARD/` | `index.html`, `app.js`, `utils.js`, `dashboard.css`, `theme_guard.js` | Fork dashboard, counters, selection, preflight, sync actions |
 | `backend/github_client.py` | legacy client | Kept for compatibility tests |
 | `scripts/` | `check.ps1`, `start-smoke.ps1`, `stop-smoke.ps1`, `watch-smoke.ps1` | Local checks and smoke-stack lifecycle |
-| `tests/` | 19 modules + `conftest.py` | Full automated suite |
+| `tests/` | 25 modules + `conftest.py` | Full automated suite |
 
 ---
 
@@ -336,16 +336,16 @@ Writes use a temporary file, `fsync` and `os.replace` for atomicity. Account and
 python -m pytest -q -p no:cacheprovider
 ```
 
-**2026-11-23:** `506 passed in 8.09s` (no warnings). Tests use fakes for GitHub and the keyring; no real token is required and no real repository is synchronized. `tests/conftest.py` isolates the history store in a temporary directory and blocks real GitHub write requests except the OAuth token endpoint.
+**2026-12-27 (v1.0.0):** `640 passed in 19.64s` (no warnings). Tests use fakes for GitHub and the keyring; no real token is required and no real repository is synchronized. `tests/conftest.py` isolates the history store in a temporary directory and blocks real GitHub write requests except the OAuth token endpoint.
 
 ### 10.2 Complete test inventory
 
-19 modules, 349 `test_*` declarations, expanded by parametrization to 506 collected cases.
+25 modules, 459 `test_*` declarations, expanded by parametrization to 640 collected cases.
 
 | Test module | Declarations | Coverage |
 |---|---:|---|
 | `tests/test_accounts.py` | 6 | Keyring account storage and selection |
-| `tests/test_api.py` | 23 | Dashboard API, preview/sync contract, fork serialization, diagnostics |
+| `tests/test_api.py` | 26 | Dashboard API, preview/sync contract, fork serialization, diagnostics |
 | `tests/test_auth_broker_api.py` | 20 | Broker routes, callback, polling, acknowledgement |
 | `tests/test_auth_cli.py` | 16 | CLI Broker login, keyring storage, ACK |
 | `tests/test_auth_client.py` | 18 | Broker client, trusted URL checks, secret handling |
@@ -354,17 +354,20 @@ python -m pytest -q -p no:cacheprovider
 | `tests/test_auth_oauth.py` | 31 | Authorization URL, `state`, PKCE, token policy |
 | `tests/test_auth_security.py` | 5 | Secret hashing, redaction, security helpers |
 | `tests/test_auth_transactions.py` | 38 | Transaction state machine, TTL, single-use state |
-| `tests/test_cli.py` | 6 | CLI arguments, credential resolution, `SYNC` confirmation |
-| `tests/test_dashboard_progress.py` | 23 | Sync action group, progress, counters after sync/reload |
+| `tests/test_cli.py` | 7 | CLI arguments, credential resolution, `SYNC` confirmation |
+| `tests/test_dashboard_behavior.py` | 57 | Real dashboard script run in Node: checks, reloads, sync, messages, sign-in expiry |
+| `tests/test_dashboard_progress.py` | 26 | Sync action group, progress, counters after sync/reload |
 | `tests/test_dashboard_strict_counts.py` | 18 | Strict fork counting and classification |
-| `tests/test_dashboard_workflow.py` | 41 | Welcome/dashboard DOM workflow, theme guard, cache-bust, simulated profiles |
-| `tests/test_github_client.py` | 17 | REST pagination, retries, merge-upstream request |
+| `tests/test_dashboard_workflow.py` | 31 | Welcome/dashboard DOM workflow, theme guard, cache-bust, simulated profiles |
+| `tests/test_github_client.py` | 18 | REST pagination, retries, merge-upstream request |
 | `tests/test_rate_limit.py` | 23 | Per-IP/per-transaction limits, trusted-proxy parsing |
 | `tests/test_active_sync.py` | 5 | Running sync progress, one sync per account, cleanup after errors |
-| `tests/test_fast_check.py` | 14 | Each fork read once, several at a time, fresh data before a sync, failures during parallel reads |
-| `tests/test_remembered_sign_in.py` | 17 | Sign-in after a restart, sign-out, expiry, missing keyring |
+| `tests/test_fast_check.py` | 13 | Each fork read once, several at a time, fresh data before a sync, failures during parallel reads |
+| `tests/test_remembered_sign_in.py` | 13 | Sign-in after a restart, sign-out, expiry, missing keyring |
+| `tests/test_start.py` | 11 | One-command start: setup, `.env`, busy ports, starting and stopping both parts |
 | `tests/test_sync_history.py` | 6 | Atomic JSON persistence, per-account history |
-| `tests/test_synchronizer.py` | 19 | Discovery, comparison, status derivation, merge safety |
+| `tests/test_sync_reliability.py` | 12 | Discovery, history and merge failures |
+| `tests/test_synchronizer.py` | 20 | Discovery, comparison, status derivation, merge safety |
 | `tests/test_web_auth.py` | 35 | Sessions, cookie, 401/403 handling, CSRF and headers |
 
 ### 10.3 CI and local checks
