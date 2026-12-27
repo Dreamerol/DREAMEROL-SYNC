@@ -391,3 +391,19 @@ def test_sync_fork_maps_merge_5xx_to_ambiguous(synchronizer, github, fork):
     assert "HTTP 503" in result["message"]
     assert "Preview again before retrying" in result["message"]
     github.merge_upstream.assert_called_once()
+
+
+@pytest.mark.parametrize("ahead, behind, message", [
+    (1, 0, "This fork has 1 own commit. The original has nothing new, so there is nothing to sync."),
+    (2, 0, "This fork has 2 own commits. The original has nothing new, so there is nothing to sync."),
+    (1, 3, "This fork has 1 own commit and the original has 3 new commits. "
+           "Not synced automatically, to protect your own work."),
+    (2, 1, "This fork has 2 own commits and the original has 1 new commit. "
+           "Not synced automatically, to protect your own work."),
+])
+def test_own_commits_are_explained_in_plain_words(synchronizer, github, fork, ahead, behind, message):
+    github.compare_upstream.return_value = {"ahead_by": ahead, "behind_by": behind}
+
+    assert synchronizer.preview_fork(fork)["message"] == message
+    assert synchronizer.sync_fork(fork)["message"] == message
+    github.merge_upstream.assert_not_called()

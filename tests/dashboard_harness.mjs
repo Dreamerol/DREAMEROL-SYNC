@@ -197,7 +197,9 @@ export function fakeApi(forks, { merge = () => null, historySaved = true } = {})
         if (url === "/api/auth/status") return { data: { state: "AUTHENTICATED", account: "me" } };
         if (url === "/api/history") return { data: { account: "me", last_successful_sync: {}, operations: [] } };
         if (body.mode === "list") {
-            return { data: { account: "me", results: Object.keys(forks).map((repository) => ({ repository, status: "pending", fork: true })) } };
+            return { data: { account: "me", results: Object.keys(forks).map((repository) => ({
+                repository, status: "pending", fork: true, compare_url: forks[repository]?.url || `https://github.com/original/app/compare/main...${repository.replace("/", ":")}:main`,
+            })) } };
         }
         if (body.dry_run) return { data: { account: "me", results: body.repositories.map(check) } };
         const results = body.repositories.map((name) => {

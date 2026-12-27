@@ -633,7 +633,7 @@ Each repository receives a status describing the synchronization result.
 | ✅ `synced` | GitHub accepted the upstream synchronization request. |
 | 🟢 `up-to-date` | Fork and upstream already match. |
 | 🔵 `behind` | Preview found upstream commits that can be synchronized. |
-| 🟡 `ahead` | Fork has local commits and is not safe to merge automatically. |
+| 🟡 `ahead` | Fork has its own commits and the original has nothing new, so there is nothing to sync. |
 | 🟠 `diverged` | Fork and upstream have both changed; automatic sync is refused. |
 | ⚠️ `conflict` | GitHub reported a synchronization conflict (HTTP 409). |
 | ❌ `error` | Repository data was invalid or an API request failed. |

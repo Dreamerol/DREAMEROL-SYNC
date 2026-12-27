@@ -711,3 +711,23 @@ def test_list_mode_reports_discovery_http_status(client, monkeypatch, status_cod
     assert response.json()["detail"] == (
         f"Could not load forks from GitHub (HTTP {status_code})."
     )
+
+
+def test_list_links_each_fork_to_its_comparison_on_github(client, monkeypatch):
+    patch_github(monkeypatch, make_github_client())
+    parent = {"full_name": "original/app", "default_branch": "main"}
+    synchronizer = Mock()
+    synchronizer.get_forks.return_value = [
+        {**make_fork("demo/renamed"), "default_branch": "feature/a#1", "parent": parent},
+        {**make_fork("demo/no-branch"), "parent": parent},
+        make_fork("demo/no-parent"),
+    ]
+    patch_synchronizer(monkeypatch, synchronizer)
+
+    rows = post_sync(client, {"dry_run": True, "mode": "list"}).json()["results"]
+
+    assert rows[0]["compare_url"] == (
+        "https://github.com/original/app/compare/main...demo:renamed:feature/a%231"
+    )
+    assert "compare_url" not in rows[1]
+    assert "compare_url" not in rows[2]

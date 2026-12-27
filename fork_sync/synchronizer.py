@@ -405,6 +405,22 @@ class ForkSynchronizer:
             ),
         }
 
+    @staticmethod
+    def _own_commits_message(ahead_by, behind_by):
+        """Say in plain words why a fork with its own commits is not synchronized."""
+        def commits(count, kind):
+            return f"{count} {kind} commit{'' if count == 1 else 's'}"
+
+        if behind_by == 0:
+            return (
+                f"This fork has {commits(ahead_by, 'own')}. "
+                "The original has nothing new, so there is nothing to sync."
+            )
+        return (
+            f"This fork has {commits(ahead_by, 'own')} and the original has "
+            f"{commits(behind_by, 'new')}. Not synced automatically, to protect your own work."
+        )
+
     def preview_fork(self, repo):
         """Read-only status check for one fork; no synchronization request is sent."""
         try:
@@ -429,14 +445,14 @@ class ForkSynchronizer:
                 return {
                     "repository": full_name,
                     "status": "ahead",
-                    "message": "Fork has local commits and is not safe to merge.",
+                    "message": self._own_commits_message(ahead_by, behind_by),
                     "behind_by": behind_by,
                     "ahead_by": ahead_by,
                 }
             return {
                 "repository": full_name,
                 "status": "diverged",
-                "message": "Fork and upstream have diverged; no automatic sync.",
+                "message": self._own_commits_message(ahead_by, behind_by),
                 "behind_by": behind_by,
                 "ahead_by": ahead_by,
             }
@@ -483,7 +499,7 @@ class ForkSynchronizer:
                 return {
                     "repository": full_name,
                     "status": "ahead",
-                    "message": "Fork has local commits and is not safe to merge.",
+                    "message": self._own_commits_message(ahead_by, behind_by),
                     "behind_by": behind_by,
                     "ahead_by": ahead_by,
                 }
@@ -491,7 +507,7 @@ class ForkSynchronizer:
                 return {
                     "repository": full_name,
                     "status": "diverged",
-                    "message": "Fork and upstream have diverged; no automatic sync.",
+                    "message": self._own_commits_message(ahead_by, behind_by),
                     "behind_by": behind_by,
                     "ahead_by": ahead_by,
                 }

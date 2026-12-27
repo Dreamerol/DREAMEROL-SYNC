@@ -1,6 +1,7 @@
 import logging
 import os
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -60,6 +61,7 @@ class SyncResult(BaseModel):
     last_successful_sync: str | None = None
     fork: bool | None = None
     upstream_full_name: str | None = None
+    compare_url: str | None = None
 
     @model_serializer
     def serialize_result(self) -> dict:
@@ -75,6 +77,8 @@ class SyncResult(BaseModel):
             data["fork"] = self.fork
         if self.upstream_full_name is not None:
             data["upstream_full_name"] = self.upstream_full_name
+        if self.compare_url is not None:
+            data["compare_url"] = self.compare_url
         return data
 
 
@@ -233,6 +237,24 @@ def _upstream_full_name(fork: dict) -> str | None:
     parent = fork.get("parent")
     name = parent.get("full_name") if isinstance(parent, dict) else None
     return name if isinstance(name, str) and name.strip() else None
+
+
+def _compare_url(fork: dict) -> str | None:
+    """The GitHub page that shows the fork's own commits."""
+    parent = fork.get("parent")
+    parts = (
+        _upstream_full_name(fork),
+        parent.get("default_branch") if isinstance(parent, dict) else None,
+        fork.get("full_name"),
+        fork.get("default_branch"),
+    )
+    if not all(isinstance(part, str) and part.strip() for part in parts):
+        return None
+    upstream, upstream_branch, name, branch = (quote(part.strip()) for part in parts)
+    return (
+        f"https://github.com/{upstream}/compare/"
+        f"{upstream_branch}...{name.replace('/', ':')}:{branch}"
+    )
 
 
 @router.post("/auth/start", response_model=AuthStartResponse)
@@ -405,6 +427,7 @@ def sync_repositories(
                         "behind_by": None,
                         "fork": fork.get("fork") if isinstance(fork.get("fork"), bool) else None,
                         "upstream_full_name": _upstream_full_name(fork),
+                        "compare_url": _compare_url(fork),
                     }
                     for fork in current_forks
                     if isinstance(fork, dict) and isinstance(fork.get("full_name"), str)
