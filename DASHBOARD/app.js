@@ -161,6 +161,7 @@ let currentAccount = "";
 let sessionExpired = false;
 let reloadNote = "";
 let resultsAt = 0; // When the last complete check or sync ended; 0 while the rows are not confirmed.
+let scanStartedAt = 0; // When the listed forks started to be checked; 0 once every one of them is verified.
 let syncResultPending = false; // A sync was sent and its result is not in the rows yet.
 
 function isCurrent(gen) { return gen === sessionGeneration; }
@@ -294,6 +295,7 @@ function saveDashboardSnapshot({ force = false } = {}) {
             checkedCount,
             previewTotal,
             resultsAt,
+            scanStartedAt,
             syncResultPending,
             forkFlagErrors,
             listError,
@@ -338,6 +340,7 @@ function restoreDashboardSnapshot(snapshot) {
     checkedCount = Number.isFinite(snapshot.checkedCount) ? snapshot.checkedCount : repositories.length;
     previewTotal = Number.isFinite(snapshot.previewTotal) ? snapshot.previewTotal : repositories.length;
     resultsAt = Number.isFinite(snapshot.resultsAt) ? snapshot.resultsAt : 0;
+    scanStartedAt = Number.isFinite(snapshot.scanStartedAt) ? snapshot.scanStartedAt : 0;
     syncResultPending = !!snapshot.syncResultPending;
     forkFlagErrors = Array.isArray(snapshot.forkFlagErrors) ? snapshot.forkFlagErrors : [];
     if (statusMessage) {
@@ -505,6 +508,7 @@ function handleCheckSessionExpired(gen) {
     invalidatePendingOperations();
     markSyncPreparing(false);
     clearDashboardSnapshot();
+    scanStartedAt = 0;
     sessionExpired = true;
     setConnectionState("GitHub Signed out", "is-error");
     setStatus("SESSION EXPIRED — PLEASE SIGN IN", "error");
@@ -635,6 +639,7 @@ function resetDashboardState({ clearOperation = false } = {}) {
     checkedCount = 0;
     previewTotal = 0;
     resultsAt = 0;
+    scanStartedAt = 0;
     syncResultPending = false;
     previewInFlight = false;
     backgroundScanActive = false;
@@ -873,6 +878,7 @@ async function preview({ auto = false } = {}) {
     checkedCount = 0;
     previewTotal = 0;
     resultsAt = 0;
+    scanStartedAt = 0;
     syncResultPending = false;
     checkingSet = new Set();
     forkFlagErrors = [];
@@ -934,6 +940,7 @@ async function preview({ auto = false } = {}) {
         setStatus(`${selectableCount} fork(s) listed and selectable. Background checks continue — no repositories were modified.`, "loading");
         previewInFlight = false;
         backgroundScanActive = true;
+        scanStartedAt = Date.now();
         renderPreviewProgress(true);
         void runBackgroundChecks(gen, auto);
         return true;
@@ -973,9 +980,11 @@ function lastSyncNote() {
         : " No repositories were modified.";
 }
 
+function isVerified(repo) { return repo.check_status === "ok" && !repo.preview_error; }
+
 async function runBackgroundChecks(gen, auto = false) {
     const queue = repositories
-        .filter((r) => r && typeof r.repository === "string" && !operationLockedNames.has(r.repository))
+        .filter((r) => r && typeof r.repository === "string" && !operationLockedNames.has(r.repository) && !isVerified(r))
         .map((r) => r.repository);
     const batches = [];
     for (let i = 0; i < queue.length; i += BATCH_CHECK_SIZE) {
@@ -1000,7 +1009,7 @@ async function runBackgroundChecks(gen, auto = false) {
         try {
             const data = await requestJson(
                 "/api/sync",
-                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, repositories: activeNames }), signal: controller.signal },
+                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, mode: "check", repositories: activeNames }), signal: controller.signal },
                 "Check failed.",
             );
             if (!isCurrent(gen)) return;
@@ -1074,7 +1083,11 @@ async function runBackgroundChecks(gen, auto = false) {
         const countSummary = checkingIncomplete
             ? `${counts.up_to_date} up to date, ${counts.to_be_synced} READY TO SYNC, ${counts.unsyncable} unsyncable, ${unverified} unverified`
             : `${counts.up_to_date} up to date, ${counts.to_be_synced} READY TO SYNC, ${counts.unsyncable} unsyncable`;
-        if (!checkingIncomplete) resultsAt = Date.now();
+        if (!checkingIncomplete) {
+            // The oldest answer counts: a check continued after a reload is not newer than its start.
+            resultsAt = scanStartedAt || Date.now();
+            scanStartedAt = 0;
+        }
         const modificationNote = lastSyncNote();
         const reloadedNote = reloadNote ? ` ${reloadNote}` : "";
         setStatus(
@@ -1444,6 +1457,7 @@ async function runSync(mode) {
             : `SYNC IN PROGRESS... SYNC CHOSEN: ${repos.length} selected fork(s).`) + excludedNote, "loading");
         const countsBefore = computeDashboardCounts(repositories);
         markSyncPreparing(false);
+        scanStartedAt = 0;
         syncResultPending = true;
         const submission = await confirmation.submit(() => requestJson("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false, confirmation: "SYNC", repositories: repos }) }, "Sync failed."));
         if (!submission.submitted) return;
@@ -1618,6 +1632,26 @@ async function keepSavedResults(gen, knownOperation) {
     return true;
 }
 
+/**
+ * Continue a check that a page reload interrupted: only the forks without an
+ * answer are read from GitHub. Returns false when all of them must be checked.
+ */
+function continueCheck(gen) {
+    if (!scanStartedAt || syncResultPending || Date.now() - scanStartedAt >= SAVED_RESULTS_MS) return false;
+    // A sync since then may have changed forks that were already checked.
+    if (authoritativeOperations.some((op) => Date.parse(op.created_at) >= Math.floor(scanStartedAt / 1000) * 1000)) return false;
+    repositories = repositories.map((repo) => (isVerified(repo) ? repo : { ...repo, check_status: "pending" }));
+    previewTotal = repositories.length;
+    checkedCount = repositories.filter(isVerified).length;
+    backgroundScanActive = true;
+    setStatus(`Continuing the check: ${checkedCount} of ${previewTotal} forks are already checked. No repositories will be modified.`, "loading");
+    renderPreviewProgress(true);
+    updateStats();
+    renderRepos();
+    void runBackgroundChecks(gen, true);
+    return true;
+}
+
 async function initDashboard({ force = false } = {}) {
     if (syncInFlight || operationLock) return;
     if (previewInFlight && !force) return;
@@ -1650,7 +1684,7 @@ async function initDashboard({ force = false } = {}) {
         const snapshotComplete = !Number.isFinite(savedSnapshot.checkedCount)
             || !Number.isFinite(savedSnapshot.previewTotal)
             || savedSnapshot.checkedCount >= savedSnapshot.previewTotal;
-        if (snapshotComplete) {
+        if (snapshotComplete || savedSnapshot.scanStartedAt) {
             // Show the saved rows at once; the checks below replace them.
             restoreDashboardSnapshot(savedSnapshot);
             operationLockedNames = new Set();
@@ -1671,7 +1705,7 @@ async function initDashboard({ force = false } = {}) {
     else if (wasSyncPreparing()) reloadNote = "The page was reloaded during the safety check, so the synchronization did not start. Start it again.";
     markSyncPreparing(false);
     if (!isCurrent(gen)) return;
-    if (restoredSnapshot && await keepSavedResults(gen, knownOperation)) return;
+    if (restoredSnapshot && (await keepSavedResults(gen, knownOperation) || continueCheck(gen))) return;
     await preview({ auto: true });
 }
 

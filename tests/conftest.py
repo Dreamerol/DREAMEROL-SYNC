@@ -17,9 +17,11 @@ WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 def isolated_sync_history(tmp_path):
     from api.active_sync import ActiveSyncs
     from api.app import app
+    from api.recent_forks import RecentForks
     from api.sync_history import SyncHistoryStore
 
     app.state.active_syncs = ActiveSyncs()
+    app.state.recent_forks = RecentForks()
     original = getattr(app.state, "sync_history", None)
     app.state.sync_history = SyncHistoryStore(tmp_path / "sync_history.json")
     try:

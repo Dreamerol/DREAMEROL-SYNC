@@ -1,5 +1,7 @@
 """GitHub Fork discovery and upstream synchronization."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import requests
 
 
@@ -10,6 +12,9 @@ class ForkSynchronizer:
         self.github = github_client
         # Set when GitHub rejects the sign-in (HTTP 401) while checking a fork.
         self.rejected_sign_in = None
+        # How many forks are read from GitHub at the same time. Only read-only
+        # checks may raise it; forks are always synchronized one by one.
+        self.check_workers = 1
         self.last_diagnostics = {
             "owned_repositories": 0,
             "fork_candidates": 0,
@@ -31,6 +36,51 @@ class ForkSynchronizer:
             return True
         return "rate limit" in ForkSynchronizer._github_error_details(error).lower()
 
+    def _load_fork(self, repository):
+        """Return ``(fork, unavailable)``; the fork is None when it must be left out."""
+        parent = repository.get("parent")
+        upstream_full_name = parent.get("full_name") if isinstance(parent, dict) else None
+        upstream_branch = parent.get("default_branch") if isinstance(parent, dict) else None
+
+        # The /user/repos listing may omit parent metadata. Fetch the
+        # individual repository resource before deciding it is not a fork.
+        if (
+            (not isinstance(upstream_full_name, str) or not upstream_full_name.strip())
+            or (not isinstance(upstream_branch, str) or not upstream_branch.strip())
+        ):
+            full_name = repository.get("full_name")
+            get_repository = getattr(self.github, "get_repository", None)
+            if isinstance(full_name, str) and callable(get_repository):
+                try:
+                    details = get_repository(full_name)
+                except requests.exceptions.HTTPError as error:
+                    response = getattr(error, "response", None)
+                    if getattr(response, "status_code", None) == 404:
+                        return None, True
+                    if self._is_account_wide_error(error):
+                        raise
+                    return {
+                        **repository,
+                        "discovery_error": (
+                            "Could not load this fork from GitHub. "
+                            f"{self._github_error_details(error)}"
+                        ),
+                    }, True
+                if isinstance(details, dict):
+                    repository = details
+                    parent = repository.get("parent")
+                    upstream_full_name = parent.get("full_name") if isinstance(parent, dict) else None
+                    upstream_branch = parent.get("default_branch") if isinstance(parent, dict) else None
+
+        if (
+            not isinstance(upstream_full_name, str)
+            or not upstream_full_name.strip()
+            or not isinstance(upstream_branch, str)
+            or not upstream_branch.strip()
+        ):
+            return None, False
+        return repository, False
+
     def get_forks(self, names=None):
         """Find valid forks belonging to the authenticated account.
 
@@ -49,61 +99,14 @@ class ForkSynchronizer:
             1 for repository in repositories
             if isinstance(repository, dict) and repository.get("fork") is True
         )
-        unavailable_forks = 0
-        forks = []
-        for repository in repositories:
-            if not isinstance(repository, dict) or repository.get("fork") is not True:
-                continue
-            if wanted is not None and repository.get("full_name") not in wanted:
-                continue
-
-            parent = repository.get("parent")
-            upstream_full_name = parent.get("full_name") if isinstance(parent, dict) else None
-            upstream_branch = parent.get("default_branch") if isinstance(parent, dict) else None
-
-            # The /user/repos listing may omit parent metadata. Fetch the
-            # individual repository resource before deciding it is not a fork.
-            if (
-                (not isinstance(upstream_full_name, str) or not upstream_full_name.strip())
-                or (not isinstance(upstream_branch, str) or not upstream_branch.strip())
-            ):
-                full_name = repository.get("full_name")
-                get_repository = getattr(self.github, "get_repository", None)
-                if isinstance(full_name, str) and callable(get_repository):
-                    try:
-                        details = get_repository(full_name)
-                    except requests.exceptions.HTTPError as error:
-                        response = getattr(error, "response", None)
-                        status_code = getattr(response, "status_code", None)
-                        if status_code == 404:
-                            unavailable_forks += 1
-                            continue
-                        if self._is_account_wide_error(error):
-                            raise
-                        unavailable_forks += 1
-                        forks.append({
-                            **repository,
-                            "discovery_error": (
-                                "Could not load this fork from GitHub. "
-                                f"{self._github_error_details(error)}"
-                            ),
-                        })
-                        continue
-                    if isinstance(details, dict):
-                        repository = details
-                        parent = repository.get("parent")
-                        upstream_full_name = parent.get("full_name") if isinstance(parent, dict) else None
-                        upstream_branch = parent.get("default_branch") if isinstance(parent, dict) else None
-
-            if (
-                not isinstance(upstream_full_name, str)
-                or not upstream_full_name.strip()
-                or not isinstance(upstream_branch, str)
-                or not upstream_branch.strip()
-            ):
-                continue
-
-            forks.append(repository)
+        loaded = self._read_each(self._load_fork, [
+            repository for repository in repositories
+            if isinstance(repository, dict)
+            and repository.get("fork") is True
+            and (wanted is None or repository.get("full_name") in wanted)
+        ])
+        forks = [fork for fork, _ in loaded if fork is not None]
+        unavailable_forks = sum(1 for _, unavailable in loaded if unavailable)
 
         self.last_diagnostics = {
             "owned_repositories": owned_repositories,
@@ -112,6 +115,20 @@ class ForkSynchronizer:
             "unavailable_forks": unavailable_forks,
         }
         return forks
+
+    def _read_each(self, read, items):
+        """Call ``read`` for every item and return the results in the same order."""
+        workers = min(self.check_workers, len(items))
+        if workers <= 1:
+            return [read(item) for item in items]
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(read, item) for item in items]
+            try:
+                return [future.result() for future in futures]
+            except BaseException:
+                # A rejected sign-in or a rate limit concerns every fork.
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
 
     def get_last_diagnostics(self):
         """Return read-only counters from the last fork discovery."""
@@ -448,7 +465,7 @@ class ForkSynchronizer:
                 "message": str(error),
             }]
 
-        return [self.preview_fork(repository) for repository in selected_forks]
+        return self._read_each(self.preview_fork, selected_forks)
 
     def sync_fork(self, repo):
         """Sync a fork only when its default branch is behind upstream and safe to update."""
