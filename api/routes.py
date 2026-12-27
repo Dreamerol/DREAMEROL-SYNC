@@ -15,12 +15,16 @@ from api.auth import (
     WebAuthError,
     WebAuthManager,
 )
+from api.recent_forks import RecentForks
 from api.sync_history import SyncHistoryStore, _now_iso
 from fork_sync.github import GitHubClient
 from fork_sync.synchronizer import ForkSynchronizer
 
 router = APIRouter(prefix="/api", tags=["sync"])
 logger = logging.getLogger(__name__)
+
+# Forks read from GitHub at the same time during a read-only check.
+CHECK_WORKERS = 5
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -132,6 +136,10 @@ def get_sync_history(request: Request) -> SyncHistoryStore:
 
 def get_active_syncs(request: Request) -> ActiveSyncs:
     return request.app.state.active_syncs
+
+
+def get_recent_forks(request: Request) -> RecentForks:
+    return request.app.state.recent_forks
 
 
 def _set_session_cookie(
@@ -303,6 +311,7 @@ def sync_repositories(
     manager: WebAuthManager = Depends(get_web_auth_manager),
     sync_history: SyncHistoryStore = Depends(get_sync_history),
     active_syncs: ActiveSyncs = Depends(get_active_syncs),
+    recent_forks: RecentForks = Depends(get_recent_forks),
 ):
     """Preview fork status or sync only the explicitly confirmed, lagging forks."""
     token, session_id, account = _resolve_github_credentials(
@@ -376,10 +385,12 @@ def sync_repositories(
         history_saved = True
         if request.dry_run:
             if request.mode == "list":
+                synchronizer.check_workers = CHECK_WORKERS
                 try:
                     current_forks = _dedupe_forks_by_name(synchronizer.get_forks())
                 except RequestException as error:
                     return _github_error(error, discovery=True)
+                recent_forks.remember(token, current_forks)
                 get_last_diagnostics = getattr(synchronizer, "get_last_diagnostics", None)
                 if callable(get_last_diagnostics):
                     candidate = get_last_diagnostics()
@@ -403,12 +414,22 @@ def sync_repositories(
                     raise HTTPException(status_code=400, detail="Too many repositories were selected.")
                 if len(set(request.repositories)) != len(request.repositories):
                     raise HTTPException(status_code=400, detail="Duplicate repositories were selected.")
+                # "check" follows a fresh list and may reuse its details. Without it,
+                # as in the final safety check, everything is read from GitHub again.
+                quick = request.mode == "check"
+                known_forks = []
+                if quick:
+                    synchronizer.check_workers = CHECK_WORKERS
+                    known_forks = recent_forks.find(token, request.repositories)
+                known_names = {fork["full_name"] for fork in known_forks}
+                unknown_names = [
+                    name for name in request.repositories if name not in known_names
+                ]
                 try:
-                    current_forks = _dedupe_forks_by_name(
-                        synchronizer.get_forks(request.repositories)
-                    )
+                    loaded_forks = synchronizer.get_forks(unknown_names) if unknown_names else []
                 except RequestException as error:
                     return _github_error(error, discovery=True)
+                current_forks = _dedupe_forks_by_name([*known_forks, *(loaded_forks or [])])
                 forks_by_name = {
                     fork.get("full_name"): fork
                     for fork in current_forks
@@ -420,11 +441,17 @@ def sync_repositories(
                         status_code=400,
                         detail="A selected repository is no longer an available fork for this account. Preview again.",
                     )
+                found_names = [name for name in request.repositories if name in forks_by_name]
+                found_forks = [forks_by_name[name] for name in found_names]
+                previews = dict(zip(
+                    found_names,
+                    synchronizer.preview_all(found_forks) if quick
+                    else [synchronizer.preview_fork(fork) for fork in found_forks],
+                ))
                 results = []
                 missing_message = "A selected repository is no longer an available fork for this account. Preview again."
                 for name in request.repositories:
-                    fork = forks_by_name.get(name)
-                    if fork is None:
+                    if name not in previews:
                         results.append({
                             "repository": name,
                             "status": "error",
@@ -433,7 +460,7 @@ def sync_repositories(
                             "behind_by": None,
                         })
                         continue
-                    results.append(synchronizer.preview_fork(fork))
+                    results.append(previews[name])
                 if isinstance(synchronizer.rejected_sign_in, RequestException):
                     return _github_error(synchronizer.rejected_sign_in)
                 results = _dedupe_results_by_repository(results)

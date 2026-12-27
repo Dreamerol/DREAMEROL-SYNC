@@ -140,6 +140,17 @@ def test_failed_check_shows_its_reason_and_can_be_retried():
     assert out["after"] == "UP TO DATE"
 
 
+def test_only_the_check_after_a_list_may_reuse_the_listed_details():
+    out = run_dashboard("""
+        const page = await openDashboard(fakeApi({'me/a': 1}));
+        const start = page.calls.length;
+        await page.syncAll();
+        const modes = (calls) => calls.filter((c) => c.url === '/api/sync' && c.body.dry_run).map((c) => c.body.mode ?? null);
+        console.log(JSON.stringify({opened: modes(page.calls.slice(0, start)), beforeSync: modes(page.calls.slice(start))}));
+    """)
+    assert out == {"opened": ["list", "check"], "beforeSync": [None]}
+
+
 def test_safety_check_before_sync_runs_in_small_batches():
     out = run_dashboard("""
         const forks = Object.fromEntries(Array.from({length: 25}, (_, i) => [`me/r${i}`, 1]));
@@ -430,6 +441,125 @@ def test_reload_while_refresh_is_loading_still_checks_every_fork():
     """)
     assert out["loading"].startswith("Loading fork list")
     assert out["counters"] == ["2", "0", "2", "0"]
+
+
+# 25 forks are checked in groups of 10, 10 and 5; the page is reloaded after the first group.
+INTERRUPTED_CHECK = """
+    const forks = Object.fromEntries(Array.from({length: 25}, (_, i) => [`me/r${i}`, i % 2]));
+    const api = fakeApi(forks);
+    const old = {operation_id: 'op-old', created_at: '2026-12-01T10:00:00Z', targets: ['me/r0'],
+        results: [{repository: 'me/r0', status: 'synced', message: 'Synced.'}], summary: {success: 1, skipped: 0, failed: 0, manual: 0}};
+    let operations = [];
+    const answer = (url, body) => (url === '/api/history' ? {data: {account: 'me', last_successful_sync: {}, operations}} : api(url, body));
+    const stopAfter = (groups) => (url, body) => (
+        body && body.repositories && (groups -= 1) < 0 ? new Promise(() => {}) : answer(url, body));
+    const progress = (page) => page.byId('preview-progress-count').textContent;
+    const asked = (page) => page.sent().map((body) => (body.mode === 'list' ? 'list' : body.repositories.length));
+    const first = await openDashboard(stopAfter(1));
+"""
+
+
+def test_reload_during_a_check_continues_from_where_it_was():
+    out = run_dashboard(INTERRUPTED_CHECK + """
+        const before = progress(first);
+        first.leave();
+        const second = await openDashboard(stopAfter(1));
+        const middle = {progress: progress(second), asked: asked(second), done: second.status('me/r1')};
+        second.leave();
+        const third = await openDashboard(answer);
+        const end = {asked: asked(third), counters: third.counters(), message: third.message(), canSync: !third.byId('sync-all-button').disabled};
+        third.leave();
+        const again = await openDashboard(answer);
+        console.log(JSON.stringify({before, middle, end, again: {asked: asked(again), counters: again.counters()}}));
+        process.exit(0);  // The first pages still wait for their checks.
+    """)
+    assert out["before"] == "10 / 25 checked, 15 pending"
+    # The second page asked for the next two groups and got an answer for one of them.
+    assert out["middle"] == {"progress": "20 / 25 checked, 5 pending", "asked": [10, 5], "done": "READY TO SYNC"}
+    assert out["end"]["message"].startswith("Check complete: 25 forks checked.")
+    assert {**out["end"], "message": ""} == {"asked": [5], "counters": ["25", "13", "12", "0"], "message": "", "canSync": True}
+    assert out["again"] == {"asked": [], "counters": ["25", "13", "12", "0"]}
+
+
+def test_continued_check_shows_the_finished_forks_at_once():
+    out = run_dashboard(INTERRUPTED_CHECK + """
+        first.leave();
+        const page = await openDashboard(stopAfter(0));
+        console.log(JSON.stringify({progress: progress(page), message: page.message(), rows: page.rows().length,
+            done: page.status('me/r1'), waiting: page.status('me/r24'), locked: page.byId('sync-all-button').disabled}));
+        process.exit(0);
+    """)
+    assert out["message"].startswith("Continuing the check: 10 of 25 forks are already checked.")
+    assert {**out, "message": ""} == {
+        "progress": "10 / 25 checked, 15 pending", "message": "", "rows": 25,
+        "done": "READY TO SYNC", "waiting": "PENDING", "locked": True,
+    }
+
+
+@pytest.mark.parametrize("change", [
+    "later(11);",
+    "operations = [{...old, operation_id: 'op-new', created_at: new Date(Date.now()).toISOString()}];",
+    "newTab();",
+])
+def test_interrupted_check_starts_again_when_its_answers_may_be_wrong(change):
+    out = run_dashboard(INTERRUPTED_CHECK + "first.leave();" + change + """
+        const page = await openDashboard(answer);
+        console.log(JSON.stringify(asked(page)));
+        process.exit(0);
+    """)
+    assert out == ["list", 10, 10, 5]
+
+
+def test_an_older_sync_does_not_restart_an_interrupted_check():
+    out = run_dashboard(INTERRUPTED_CHECK + """
+        operations = [old];
+        first.leave();
+        const page = await openDashboard(answer);
+        console.log(JSON.stringify({asked: asked(page), counters: page.counters()}));
+        process.exit(0);
+    """)
+    assert out == {"asked": [10, 5], "counters": ["25", "13", "12", "0"]}
+
+
+def test_results_of_a_continued_check_are_as_old_as_its_start():
+    out = run_dashboard(INTERRUPTED_CHECK + """
+        first.leave();
+        later(6);
+        const second = await openDashboard(answer);
+        second.leave();
+        later(6);
+        const third = await openDashboard(answer);
+        console.log(JSON.stringify([asked(second), asked(third)]));
+        process.exit(0);
+    """)
+    assert out == [[10, 5], ["list", 10, 10, 5]]
+
+
+def test_reload_after_a_failed_check_reads_only_the_failed_fork():
+    out = run_dashboard("""
+        const forks = {'me/a': 1, 'me/b': 'HTTP 502: down', 'me/c': 0};
+        const first = await openDashboard(fakeApi(forks));
+        const failed = first.status('me/b');
+        first.leave();
+        forks['me/b'] = 0;
+        const page = await openDashboard(fakeApi(forks));
+        console.log(JSON.stringify({failed, sent: page.sent().map((b) => b.repositories), counters: page.counters()}));
+    """)
+    assert out == {"failed": "UNVERIFIED!!!", "sent": [["me/b"]], "counters": ["3", "2", "1", "0"]}
+
+
+def test_expired_sign_in_during_a_check_starts_a_full_check_next_time():
+    out = run_dashboard(INTERRUPTED_CHECK + """
+        first.leave();
+        const page = await openDashboard((url, body) => (body && body.repositories ? {status: 401, data: {detail: 'expired'}} : answer(url, body)));
+        const told = page.message();
+        page.leave();
+        const next = await openDashboard(answer);
+        console.log(JSON.stringify({told, asked: asked(next)}));
+        process.exit(0);
+    """)
+    assert out["told"].startswith("SESSION EXPIRED")
+    assert out["asked"] == ["list", 10, 10, 5]
 
 
 def test_following_a_sync_survives_a_lost_connection():

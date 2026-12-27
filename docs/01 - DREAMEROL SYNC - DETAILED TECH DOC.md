@@ -68,6 +68,7 @@ Browser ──► /api/* (8001) ──► WebAuthManager ──► Broker /auth/
 | `api/routes.py` | `/api/auth/*`, `/api/sync`, `/api/history`, `/api/debug/compare-forks` | Web API contract and server-side revalidation |
 | `api/auth.py` | `WebAuthManager`, `SESSION_COOKIE` | Server-side sessions, cookie, credential lifetime |
 | `api/active_sync.py` | `ActiveSyncs` | Running live sync per account, kept in memory |
+| `api/recent_forks.py` | `RecentForks` | Fork details of the last list, kept in memory for up to 5 minutes for the read-only checks |
 | `api/remembered_sign_in.py` | `RememberedSignIn` | Last web sign-in in the OS keyring, for restarts |
 | `api/sync_history.py` | `SyncHistoryStore` | Atomic JSON persistence of last sync and operations |
 | `web/` | `index.html`, `style.css`, `app.js`, `theme_guard.js` integration | Welcome/sign-in page |
@@ -232,10 +233,12 @@ Error messages include HTTP status, GitHub `message`, `errors` and `documentatio
 
 ### 6.2 `/api/sync` contract and safety gates
 
-Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `repositories`, `confirmation`, `account` and optional `authorization` header (`api/routes.py`).
+Request fields include `dry_run`, `mode` (`"list"` for fast discovery, `"check"` for the check after it), `repositories`, `confirmation`, `account` and optional `authorization` header (`api/routes.py`).
 
 - Live sync requires `confirmation == "SYNC"` and at least one repository; more than 5,000 or duplicates are rejected (`:283-297`).
 - `mode: "list"` returns `status: "pending"` rows with the real GitHub `fork` boolean and no comparison (`:343-365`).
+- `mode: "check"` with `repositories` is the read-only check that follows a list. It reuses the fork details of that list (same credential, up to 5 minutes, `api/recent_forks.py`) and reads the rest from GitHub. Lists and these checks read up to 5 forks at the same time (`CHECK_WORKERS`).
+- A dry run with `repositories` and no `mode` is the final safety check. It and every live sync read all details from GitHub again, one fork after another.
 - Targeted preview re-runs discovery and rejects any repository that is no longer an available fork (`:366-389`).
 - Live sync re-runs discovery, verifies every selected name, re-compares every selected fork server-side, and passes only `behind` forks to `sync_all()` (`:393-439`). This prevents a stale or edited browser request from sending an up-to-date fork to `merge-upstream`.
 - History is recorded only for `synced` results; every result is enriched with `last_successful_sync` (`:441-462`).
@@ -290,7 +293,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 | Fork-only counters | `computeDashboardCounts()` uses `fork === true`, excludes `fork === false`, treats missing/invalid flags as data errors, deduplicates by repository name; four counters sum to `TOTAL FORKS` |
 | Classification | `0/0` → `UP TO DATE`; `0/>0` → `TO BE SYNCED`; `>0/>0` and `>0/0` → `UNSYNCABLE`; failed/unverified checks → `CHECK FAILED / UNVERIFIED` |
 | Selection | Fast list mode enables checkboxes immediately; selection kept in `sessionStorage` per account; checkboxes disabled only while checks run |
-| Background checks | `runBackgroundChecks()` sends batches of 10 with `{dry_run:true, repositories:[...]}`; results mapped by `repository` |
+| Background checks | `runBackgroundChecks()` sends batches of 10 with `{dry_run:true, mode:"check", repositories:[...]}`; results mapped by `repository` |
 | Timeouts | `PREFLIGHT_TIMEOUT_MS = 30000`; `CHECK_TIMEOUT_MS = 8000` |
 | BFCache | `handlePageShowRestore()` preserves counters/results and prevents duplicate batch runs |
 | Theme isolation | `DASHBOARD/theme_guard.js` with `@layer dreamerol-guard` neutralizes injected third-party dark-theme CSS |
@@ -302,7 +305,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery), `reposit
 
 ## 9. Persistence
 
-A running live sync is kept in memory (`api/active_sync.py`), one per account; a second one gets `409`. `/api/history` returns it as `active_sync` with `operation_id`, `started_at`, `total` and `processed`. After a page reload the dashboard polls it and then shows the saved result. It keeps the results of the last complete check or sync for 10 minutes (per browser tab), so a reload does not check every fork again; REFRESH always does. It is cleared only after the history is written.
+A running live sync is kept in memory (`api/active_sync.py`), one per account; a second one gets `409`. `/api/history` returns it as `active_sync` with `operation_id`, `started_at`, `total` and `processed`. After a page reload the dashboard polls it and then shows the saved result. It keeps the results of the last complete check or sync for 10 minutes (per browser tab), so a reload does not check every fork again; REFRESH always does. A check that a reload interrupts continues with the forks that have no answer yet (`continueCheck()`); it starts again after 10 minutes, after a newer sync, or when the fork list was not loaded yet. It is cleared only after the history is written.
 
 Implementation: `api/sync_history.py`.
 
@@ -358,6 +361,7 @@ python -m pytest -q -p no:cacheprovider
 | `tests/test_github_client.py` | 17 | REST pagination, retries, merge-upstream request |
 | `tests/test_rate_limit.py` | 23 | Per-IP/per-transaction limits, trusted-proxy parsing |
 | `tests/test_active_sync.py` | 5 | Running sync progress, one sync per account, cleanup after errors |
+| `tests/test_fast_check.py` | 14 | Each fork read once, several at a time, fresh data before a sync, failures during parallel reads |
 | `tests/test_remembered_sign_in.py` | 17 | Sign-in after a restart, sign-out, expiry, missing keyring |
 | `tests/test_sync_history.py` | 6 | Atomic JSON persistence, per-account history |
 | `tests/test_synchronizer.py` | 19 | Discovery, comparison, status derivation, merge safety |

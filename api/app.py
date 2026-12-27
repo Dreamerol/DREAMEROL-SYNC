@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api.active_sync import ActiveSyncs
 from api.auth import WebAuthManager
+from api.recent_forks import RecentForks
 from api.remembered_sign_in import remembered_sign_in_from_env
 from api.routes import router
 from api.sync_history import SyncHistoryStore
@@ -87,6 +88,7 @@ app.state.auth_manager = WebAuthManager(
 )
 app.state.sync_history = SyncHistoryStore()
 app.state.active_syncs = ActiveSyncs()
+app.state.recent_forks = RecentForks()
 
 
 @app.middleware("http")
