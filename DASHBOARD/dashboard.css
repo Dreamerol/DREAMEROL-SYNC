@@ -608,15 +608,15 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 .status-filter-option:hover,
 .status-filter-option.is-active { background: #16233a; }
-/* The same colours as the counters above the list. */
+/* ALL is white; the others match the labels next to the forks. */
 .status-filter-option[data-value="all"],
 .status-filter[data-value="all"] .status-filter-value { color: #FFFFFF; }
 .status-filter-option[data-value="up-to-date"],
-.status-filter[data-value="up-to-date"] .status-filter-value { color: #8AF0B1; }
+.status-filter[data-value="up-to-date"] .status-filter-value { color: #bbf7d0; }
 .status-filter-option[data-value="to-be-synced"],
-.status-filter[data-value="to-be-synced"] .status-filter-value { color: var(--amber); }
+.status-filter[data-value="to-be-synced"] .status-filter-value { color: #fde68a; }
 .status-filter-option[data-value="unsyncable"],
-.status-filter[data-value="unsyncable"] .status-filter-value { color: var(--red); }
+.status-filter[data-value="unsyncable"] .status-filter-value { color: #fecaca; }
 
 .repo-list, .compact-list { list-style: none; padding: 0; margin: 0; }
 .repo-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -1027,11 +1027,11 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
     :root[data-theme-guard="on"] .status-filter-option[data-value="all"],
     :root[data-theme-guard="on"] .status-filter[data-value="all"] .status-filter-value { color: #FFFFFF !important; }
     :root[data-theme-guard="on"] .status-filter-option[data-value="up-to-date"],
-    :root[data-theme-guard="on"] .status-filter[data-value="up-to-date"] .status-filter-value { color: #8AF0B1 !important; }
+    :root[data-theme-guard="on"] .status-filter[data-value="up-to-date"] .status-filter-value { color: #bbf7d0 !important; }
     :root[data-theme-guard="on"] .status-filter-option[data-value="to-be-synced"],
-    :root[data-theme-guard="on"] .status-filter[data-value="to-be-synced"] .status-filter-value { color: var(--amber) !important; }
+    :root[data-theme-guard="on"] .status-filter[data-value="to-be-synced"] .status-filter-value { color: #fde68a !important; }
     :root[data-theme-guard="on"] .status-filter-option[data-value="unsyncable"],
-    :root[data-theme-guard="on"] .status-filter[data-value="unsyncable"] .status-filter-value { color: var(--red) !important; }
+    :root[data-theme-guard="on"] .status-filter[data-value="unsyncable"] .status-filter-value { color: #fecaca !important; }
     :root[data-theme-guard="on"] .repo-status {
         border-color: var(--border) !important;
         background: rgba(15, 23, 42, 0.7) !important;
