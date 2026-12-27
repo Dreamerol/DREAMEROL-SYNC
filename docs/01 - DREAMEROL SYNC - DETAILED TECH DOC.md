@@ -291,7 +291,7 @@ Request fields include `dry_run`, `mode` (`"list"` for fast discovery, `"check"`
 | Concern | Implementation |
 |---|---|
 | Fork-only counters | `computeDashboardCounts()` uses `fork === true`, excludes `fork === false`, treats missing/invalid flags as data errors, deduplicates by repository name; four counters sum to `TOTAL FORKS` |
-| Classification | `0/0` → `UP TO DATE`; `0/>0` → `TO BE SYNCED`; `>0/>0` and `>0/0` → `UNSYNCABLE`; failed/unverified checks → `CHECK FAILED / UNVERIFIED` |
+| Classification | `0/0` → `UP TO DATE`; `0/>0` → `TO BE SYNCED`; `>0/>0` and `>0/0` → `UNSYNCABLE`; failed/unverified checks → `CHECK FAILED / UNVERIFIED`. An `UNSYNCABLE` row says in plain words why and links to the comparison on GitHub (`compare_url` from list mode) |
 | Selection | Fast list mode enables checkboxes immediately; selection kept in `sessionStorage` per account; checkboxes disabled only while checks run |
 | Background checks | `runBackgroundChecks()` sends batches of 10 with `{dry_run:true, mode:"check", repositories:[...]}`; results mapped by `repository` |
 | Timeouts | `PREFLIGHT_TIMEOUT_MS = 30000`; `CHECK_TIMEOUT_MS = 8000` |

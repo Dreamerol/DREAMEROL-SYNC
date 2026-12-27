@@ -299,7 +299,7 @@ export function mergePreviewResult(previousRepo, result, targetName) {
     if (isValidRepositoryResult(result) && result.repository === targetName) {
         const merged = { ...result, repository: targetName };
         if (previousRepo && typeof previousRepo === "object") {
-            for (const key of ["fork", "parent", "upstream", "upstream_full_name", "last_successful_sync"]) {
+            for (const key of ["fork", "parent", "upstream", "upstream_full_name", "compare_url", "last_successful_sync"]) {
                 if (!(key in merged) && key in previousRepo) merged[key] = previousRepo[key];
             }
         }

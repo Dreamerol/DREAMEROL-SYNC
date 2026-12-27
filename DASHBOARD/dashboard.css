@@ -662,9 +662,10 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
 .repo-row.is-pending .repo-status { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.32); background: rgba(30, 41, 59, 0.42); }
 .repo-row.is-unverified .repo-status { color: #fde68a; border-color: rgba(251, 191, 36, 0.42); background: rgba(69, 26, 3, 0.38); }
 .repo-upstream::before { content: "Upstream: "; color: #7181a1; }
-.repo-upstream a { color: #93c5fd; text-decoration: none; }
-.repo-upstream a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.repo-upstream a:focus-visible { outline: 2px solid rgba(96, 165, 250, 0.9); outline-offset: 2px; }
+.repo-compare { display: block; width: fit-content; margin-top: 4px; font-weight: 700; }
+.repo-upstream a, .repo-compare { color: #93c5fd; text-decoration: none; }
+.repo-upstream a:hover, .repo-compare:hover { text-decoration: underline; text-underline-offset: 2px; }
+.repo-upstream a:focus-visible, .repo-compare:focus-visible { outline: 2px solid rgba(96, 165, 250, 0.9); outline-offset: 2px; }
 .repo-last-sync::before { content: "Last sync: "; color: #7181a1; }
 
 .final-summary, .sync-summary { padding: 20px; }
@@ -944,6 +945,7 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
     :root[data-theme-guard="on"] .hero-sync-button--all:disabled { background: #3DB31A !important; }
     :root[data-theme-guard="on"] .button-icon { fill: none !important; stroke: currentColor !important; }
     :root[data-theme-guard="on"] .sync-title { color: #FFFFFF !important; }
+    :root[data-theme-guard="on"] .dashboard .repo-compare,
     :root[data-theme-guard="on"] .dashboard .repo-upstream a { color: #93c5fd !important; }
     :root[data-theme-guard="on"] .hero-sync-button .button-icon * { color: inherit !important; }
     :root[data-theme-guard="on"] .hero-sync-button > * { color: #FFFFFF !important; }

@@ -27,7 +27,7 @@ import {
     getUpstreamLabel,
     summarizeSyncResults,
     createSyncConfirmation,
-} from "./utils.js?v=20261226a";
+} from "./utils.js?v=20261227a";
 
 const WELCOME_URL = `${window.location.origin}/?switch=1`;
 const BATCH_CHECK_SIZE = 10;
@@ -729,6 +729,16 @@ function filteredRepos() {
     }));
 }
 
+function githubLink(href, text) {
+    const link = document.createElement("a");
+    link.href = href;
+    // Same tab, so the browser's Back button returns here; a new tab only while a sync is running.
+    link.addEventListener("click", () => { link.target = syncInFlight || operationLock ? "_blank" : ""; });
+    link.rel = "noopener noreferrer";
+    link.textContent = text;
+    return link;
+}
+
 function renderRepos() {
     repoList.replaceChildren();
     const checksRunning = previewInFlight || backgroundScanActive;
@@ -786,10 +796,11 @@ function renderRepos() {
         else if (checkFailed) status.textContent = "UNVERIFIED!!!";
         else if (repo.check_status === "ok") status.textContent = confirmedLabel;
         else status.textContent = confirmedLabel;
-        if (effective === "diverged") status.title = "DIVERGED forks are included in UNSYNCABLE and are never auto-synced.";
-        else if (checkFailed) status.title = lastKnown
-            ? "Check failed or unverified; showing last known classification."
-            : "Check failed or unverified; excluded from confirmed sync.";
+        const hasOwnCommits = effective === "diverged" || effective === "ahead";
+        if (checkFailed) status.title = lastKnown
+            ? "The check did not finish. The numbers are from the last successful check."
+            : "The check did not finish, so the state of this fork is not known.";
+        else if (hasOwnCommits) status.title = "This fork has its own commits, so it is never synchronized automatically.";
         const meta = document.createElement("span");
         meta.className = "repo-meta";
         const deltas = [];
@@ -797,6 +808,12 @@ function renderRepos() {
         if (Number.isInteger(repo.behind_by)) deltas.push(`${repo.behind_by} behind`);
         const messageText = !isChecking ? ((checkFailed && repo.preview_error) || repo.message || "") : "";
         meta.textContent = `${deltas.length ? `(${deltas.join(", ")})` : "—"}${messageText ? ` - ${messageText}` : ""}`;
+        if (hasOwnCommits && !isChecking && String(repo.compare_url || "").startsWith("https://github.com/")) {
+            const compare = githubLink(repo.compare_url, "Compare on GitHub");
+            compare.className = "repo-compare";
+            compare.setAttribute("aria-label", `Compare ${repo.repository} with the original on GitHub`);
+            meta.appendChild(compare);
+        }
         if (repo.check_status === "error" || repo.check_status === "timeout") {
             const retry = document.createElement("button");
             retry.type = "button";
@@ -809,13 +826,7 @@ function renderRepos() {
         upstream.className = "repo-meta repo-upstream";
         const upstreamName = getUpstreamLabel(repo);
         if (/^[\w.-]+\/[\w.-]+$/.test(upstreamName)) {
-            const link = document.createElement("a");
-            link.href = `https://github.com/${upstreamName}`;
-            // Same tab, so the browser's Back button returns here; a new tab only while a sync is running.
-            link.addEventListener("click", () => { link.target = syncInFlight || operationLock ? "_blank" : ""; });
-            link.rel = "noopener noreferrer";
-            link.textContent = upstreamName;
-            upstream.appendChild(link);
+            upstream.appendChild(githubLink(`https://github.com/${upstreamName}`, upstreamName));
         } else {
             upstream.textContent = upstreamName || "—";
         }
@@ -915,6 +926,7 @@ async function preview({ auto = false } = {}) {
                     parent: r.parent ?? null,
                     upstream: r.upstream ?? null,
                     upstream_full_name: r.upstream_full_name ?? null,
+                    compare_url: r.compare_url ?? null,
                     last_successful_sync: r.last_successful_sync ?? null,
                     check_status: "pending",
                 }))

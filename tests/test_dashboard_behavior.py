@@ -1195,3 +1195,25 @@ def test_visitor_without_a_sign_in_is_sent_to_the_welcome_page():
         console.log(JSON.stringify({visited: page.visited, calls: page.calls.map((c) => c.url)}));
     """)
     assert out == {"visited": ["http://localhost/?switch=1"], "calls": ["/api/auth/status"]}
+
+
+def test_only_a_fork_with_its_own_commits_links_to_the_comparison():
+    out = run_dashboard("""
+        const forks = {
+            'me/ahead': {ahead: 2}, 'me/diverged': {ahead: 1, behind: 2}, 'me/current': 0, 'me/behind': 4, 'me/failed': 'HTTP 403',
+            'me/unsafe': {ahead: 1, url: 'javascript:alert(1)'},
+        };
+        const page = await openDashboard(fakeApi(forks));
+        const rows = page.byId('repo-list').children;
+        console.log(JSON.stringify(Object.fromEntries(page.rows().map((name, i) => {
+            const link = rows[i].find((n) => n.className === 'repo-compare');
+            return [name, [link ? link.href : null, rows[i].find((n) => n.className === 'repo-status').title || '']];
+        }))));
+    """)
+    own = "This fork has its own commits, so it is never synchronized automatically."
+    address = "https://github.com/original/app/compare/main...me:"
+    assert out["me/ahead"] == [address + "ahead:main", own]
+    assert out["me/diverged"] == [address + "diverged:main", own]
+    assert out["me/unsafe"] == [None, own]
+    assert out["me/current"] == out["me/behind"] == [None, ""]
+    assert out["me/failed"] == [None, "The check did not finish, so the state of this fork is not known."]
