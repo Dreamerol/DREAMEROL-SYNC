@@ -515,20 +515,46 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
     font-size: 13px;
 }
 .repo-tools input { min-width: 260px; }
+/* A small version of the SYNC ALL button: it glows when ready and is dark when locked. */
 .refresh-button {
+    min-width: 148px;
     min-height: 42px;
-    border: 1px solid #8AF0B1;
-    border-radius: 10px;
-    padding: 9px 14px;
-    background: #8AF0B1;
-    color: #07130C;
-    font-size: 14px;
-    font-weight: 700;
+    border: 1px solid rgba(150, 245, 140, 0.92);
+    border-radius: 14px;
+    padding: 9px 26px;
+    background: #3DB31A;
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-shadow: 0 1px 2px rgba(1, 30, 22, 0.9), 0 0 5px rgba(1, 40, 30, 0.6);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        inset 0 -5px 9px rgba(1, 54, 42, 0.24),
+        0 3px 0 #1C5A0C,
+        0 5px 9px rgba(2, 6, 23, 0.42),
+        0 0 calc(var(--btn-glow-near) * 0.45) rgba(90, 246, 58, 0.5),
+        0 0 calc(var(--btn-glow-far) * 0.45) rgba(90, 246, 58, 0.28);
     cursor: pointer;
+    animation: btn-breathe 3.6s ease-in-out infinite;
+    transition: transform 0.16s ease, filter 0.16s ease;
 }
-.refresh-button:hover:not(:disabled) { border-color: #fff; background: #A9F5C6; }
+.refresh-button:hover:not(:disabled) { filter: brightness(1.08) saturate(1.14); transform: translateY(-1px); }
+.refresh-button:active:not(:disabled) { filter: brightness(0.98); transform: translateY(2px); }
 .refresh-button:focus-visible { outline: 2px solid rgba(96, 165, 250, 0.9); outline-offset: 1px; }
-.refresh-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.refresh-button:disabled {
+    opacity: 1;
+    cursor: not-allowed;
+    animation: none;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+        inset 0 -3px 0 rgba(2, 6, 23, 0.42),
+        0 3px 0 #0b1220,
+        0 5px 9px rgba(2, 6, 23, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+    .refresh-button { animation: none; }
+}
 .status-filter { position: relative; min-width: 180px; }
 .status-filter-trigger {
     width: 100%;
@@ -850,13 +876,9 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
     :root[data-theme-guard="on"] .dashboard a.activity-credit:hover { color: var(--green) !important; }
     :root[data-theme-guard="on"] .github-icon { fill: #e2e8f0 !important; }
     :root[data-theme-guard="on"] .dashboard .refresh-button {
-        border-color: #8AF0B1 !important;
-        background: #8AF0B1 !important;
-        color: #07130C !important;
-    }
-    :root[data-theme-guard="on"] .dashboard .refresh-button:hover:not(:disabled) {
-        border-color: #fff !important;
-        background: #A9F5C6 !important;
+        border-color: rgba(150, 245, 140, 0.92) !important;
+        background: #3DB31A !important;
+        color: #FFFFFF !important;
     }
     :root[data-theme-guard="on"] .ghost-button {
         border-color: rgba(148, 163, 184, 0.28) !important;
