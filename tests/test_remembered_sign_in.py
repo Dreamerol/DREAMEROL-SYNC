@@ -217,7 +217,7 @@ def test_browser_stays_signed_in_until_github_rejects_the_token(vault, clock, mo
     from requests.exceptions import HTTPError
 
     session_id = sign_in(start_app(clock))
-    monkeypatch.setattr(app.state, "auth_manager", start_app(clock))
+    app.state.auth_manager = start_app(clock)  # conftest.py restores the original.
     with TestClient(app) as client:
         client.cookies.set(SESSION_COOKIE, session_id)
         status = client.get("/api/auth/status")

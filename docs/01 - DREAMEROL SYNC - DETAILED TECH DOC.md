@@ -86,7 +86,7 @@ Browser ──► /api/* (8001) ──► WebAuthManager ──► Broker /auth/
 - Python **3.11+** (CI matrix: 3.11 and 3.12).
 - `pip install -r requirements.txt`.
 
-Pinned direct dependencies: `requests==2.32.3`, `python-dotenv==1.0.1`, `keyring==25.5.0`, `pytest==8.3.3`, `fastapi==0.162.5`, `uvicorn[standard]==0.54.0`, `httpx2==2.16.0`. This is not a transitive lockfile.
+Pinned direct dependencies: `requests==2.34.2`, `python-dotenv==1.2.4`, `keyring==25.5.0`, `pytest==9.2.0`, `fastapi==0.162.5`, `uvicorn[standard]==0.54.0`, `httpx2==2.16.0`. This is not a transitive lockfile.
 
 ### 3.2 Environment variables
 

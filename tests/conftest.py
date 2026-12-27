@@ -23,11 +23,13 @@ def isolated_sync_history(tmp_path):
     app.state.active_syncs = ActiveSyncs()
     app.state.recent_forks = RecentForks()
     original = getattr(app.state, "sync_history", None)
+    original_manager = app.state.auth_manager
     app.state.sync_history = SyncHistoryStore(tmp_path / "sync_history.json")
     try:
         yield
     finally:
         app.state.sync_history = original
+        app.state.auth_manager = original_manager
 
 
 @pytest.fixture(autouse=True)
