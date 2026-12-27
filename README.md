@@ -145,10 +145,9 @@ alt="Mihaela Koseva (Михаела Косева) • Sofia University (Софи
 <h1 align="center">
   🌙 <a href="https://github.com/Dreamerol"
      title="GitHub Fork Synchronization Center — DREAMEROL SYNC">
-    <b>𝗗𝗥𝗘𝗔𝗠𝗘𝗥𝗢𝗟 𝗚𝗜𝗧 𝗦𝗬𝗡𝗖</b>
+    <b>𝗗𝗥𝗘𝗔𝗠𝗘𝗥𝗢𝗟 𝗦𝗬𝗡𝗖</b>
   </a>
 </h1>
-
 
 
 <br>
