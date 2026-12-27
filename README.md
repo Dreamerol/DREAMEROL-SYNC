@@ -486,7 +486,7 @@ Mihaela Koseva (Михаела Косева) • Sofia University (Софийс�
 
 <div align="center">
 
-<a href="https://github.com/Dreamerol">
+<a href="https://dreamerol.github.io/MIHAELA-KOSEVA-AI/">
   <img
    src="https://raw.githubusercontent.com/architectquant/DREAMEROL-SYNC/b9e6b02cdec052215fb70ed7c1c9cfb9af0510f6/assets/DREAMEROL-SYNC-Mihaela%20Koseva.jpg"
     width="100%"
@@ -495,6 +495,8 @@ Mihaela Koseva (Михаела Косева) • Sofia University (Софийс�
 </a>
 
 </div>
+
+
 
 
 
