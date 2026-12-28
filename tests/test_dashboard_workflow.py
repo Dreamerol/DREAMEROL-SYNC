@@ -625,12 +625,12 @@ def test_theme_guard_styles_are_layered_and_loaded_before_the_dashboard():
     assert INDEX_SOURCE.index("theme_guard.js") < INDEX_SOURCE.index("app.js?v=")
 
 
-def test_welcome_uses_theme_guard_with_github_green_signin():
+def test_welcome_uses_theme_guard_with_dashboard_green_signin():
     welcome_html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     welcome_css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     welcome_app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    assert "/static/style.css?v=20261122r" in welcome_html
-    assert "/static/app.js?v=20261121k" in welcome_html
+    assert "/static/style.css?v=20261228a" in welcome_html
+    assert "/static/app.js?v=20261228a" in welcome_html
     assert "/static/assets/hero-welcome.jpg?v=20261122r" in welcome_html
     assert (ROOT / "web" / "assets" / "hero-welcome.jpg").is_file()
     assert 'width="1321" height="880"' in welcome_html
@@ -667,8 +667,8 @@ def test_welcome_uses_theme_guard_with_github_green_signin():
     assert "radial-gradient(circle at 10% 5%, rgba(88, 28, 135, 0.32), transparent 34%)" in welcome_css
     assert "linear-gradient(180deg, #0b1020, #060913) !important" in welcome_css
     assert "background: linear-gradient(180deg, rgba(14, 20, 34, 0.96), rgba(8, 13, 27, 0.94)) !important" in welcome_css
-    assert "background: #238636 !important" in welcome_css
-    assert "background: #2ea043 !important" in welcome_css
+    assert "--sign-in-green: #3DB31A" in welcome_css
+    assert "background: var(--sign-in-green) !important" in welcome_css
     assert '<span class="heading-line">WELCOME TO</span>' in welcome_html
     assert '<span class="heading-line">DREAMEROL SYNC</span>' in welcome_html
     assert "Click. Any fork. Always up-to-date" in welcome_html
@@ -677,7 +677,7 @@ def test_welcome_uses_theme_guard_with_github_green_signin():
     assert "<footer>" not in welcome_html
     assert "choose a different account" not in welcome_app
     assert "switchIntent" not in welcome_app
-    assert 'setAuthStatus("Not signed in.", "muted");' in welcome_app
+    assert 'setAuthStatus("Not signed in", "muted");' in welcome_app
 
 
 def test_theme_guard_never_touches_sync_or_extension_stylesheet():

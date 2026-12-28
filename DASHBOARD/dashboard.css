@@ -827,13 +827,20 @@ label.repo-name.is-disabled { cursor: not-allowed; text-decoration: none; }
     color: var(--text);
 }
 .confirm-modal__button--confirm {
-    border-color: rgba(63, 185, 80, 0.5);
-    background: #238636;
+    border-color: rgba(150, 245, 140, 0.92);
+    background: #3DB31A;
     color: #ffffff;
-    box-shadow: 0 6px 0 #1a6328, 0 10px 22px rgba(35, 134, 54, 0.35);
+    text-shadow: 0 1px 2px rgba(1, 30, 22, 0.9), 0 0 5px rgba(1, 40, 30, 0.6);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        inset 0 -5px 9px rgba(1, 54, 42, 0.24),
+        0 3px 0 #1C5A0C,
+        0 5px 9px rgba(2, 6, 23, 0.42),
+        0 0 16px rgba(90, 246, 58, 0.5),
+        0 0 38px rgba(90, 246, 58, 0.28);
 }
 .confirm-modal__button--confirm:hover {
-    background: #2ea043;
+    filter: brightness(1.08) saturate(1.14);
 }
 @media (max-width: 520px) {
     .confirm-modal__actions { flex-direction: column; }
