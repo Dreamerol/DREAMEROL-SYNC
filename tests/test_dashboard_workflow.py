@@ -436,6 +436,11 @@ def test_page_assets_exist_and_carry_a_version():
     assert re.search(r'from "\./utils\.js\?v=\w+";', APP_SOURCE)
 
 
+def test_both_pages_have_the_bookmark_picture():
+    for page in (ROOT / "DASHBOARD" / "index.html", ROOT / "web" / "index.html"):
+        assert '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=' in page.read_text(encoding="utf-8")
+
+
 def test_sync_results_section_removed_but_history_preserved():
     html = (ROOT / "DASHBOARD" / "index.html").read_text(encoding="utf-8")
     for marker in (
