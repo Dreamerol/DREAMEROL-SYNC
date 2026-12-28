@@ -17,6 +17,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import desktop_icon
+
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 BROKER_PORT = 8000
@@ -201,7 +203,10 @@ def main(argv=None):
     parser.add_argument(
         "--no-browser", action="store_true", help="Do not open the browser."
     )
+    parser.add_argument("--icon", action="store_true", help="Put an icon on the desktop (Windows).")
     args = parser.parse_args(argv)
+    if args.icon:
+        return desktop_icon.create()
     if sys.version_info < (3, 11):
         print("Python 3.11 or newer is required.", file=sys.stderr)
         return 1
