@@ -105,10 +105,10 @@ async function restoreSession() {
             startLoginPolling();
             return;
         }
-        setAuthStatus("Not signed in.", "muted");
+        setAuthStatus("Not signed in", "muted");
     } catch (error) {
         if (error.status === 401) {
-            setAuthStatus("Not signed in.", "muted");
+            setAuthStatus("Not signed in", "muted");
             return;
         }
         setAuthStatus(error.message || "Could not check GitHub sign-in status.", "error");

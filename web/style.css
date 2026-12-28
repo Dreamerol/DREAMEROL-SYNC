@@ -11,6 +11,16 @@
 :root {
     color-scheme: dark;
     --welcome-action-width: min(400px, calc(100vw - 96px));
+    /* The same green as SYNC ALL on the Dashboard. */
+    --sign-in-green: #3DB31A;
+    --sign-in-border: rgba(150, 245, 140, 0.92);
+    --sign-in-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        inset 0 -5px 9px rgba(1, 54, 42, 0.24),
+        0 3px 0 #1C5A0C,
+        0 5px 9px rgba(2, 6, 23, 0.42),
+        0 0 16px rgba(90, 246, 58, 0.5),
+        0 0 38px rgba(90, 246, 58, 0.28);
 }
 
 body {
@@ -118,21 +128,21 @@ body {
     min-width: 0;
     min-height: 92px;
     padding: 24px 14px;
-    border: 1px solid rgba(240, 246, 252, 0.1);
+    border: 1px solid var(--sign-in-border);
     border-radius: 15px;
-    background: #238636;
+    background: var(--sign-in-green);
     color: #ffffff;
     font-size: 34px;
     font-weight: 700;
     line-height: 1.1;
+    text-shadow: 0 1px 2px rgba(1, 30, 22, 0.9), 0 0 5px rgba(1, 40, 30, 0.6);
     cursor: pointer;
-    box-shadow: 0 12px 36px rgba(35, 134, 54, 0.22);
-    transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
+    box-shadow: var(--sign-in-shadow);
+    transition: filter .18s ease, transform .18s ease;
 }
 
 .github-button:hover:not(:disabled) {
-    background: #2ea043;
-    box-shadow: 0 15px 45px rgba(46, 160, 67, 0.34);
+    filter: brightness(1.08) saturate(1.14);
     transform: translateY(-1px);
 }
 
@@ -262,13 +272,10 @@ a:focus-visible {
         box-shadow: 0 30px 90px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
     }
     :root[data-theme-guard="on"] .auth-block button {
-        background: #238636 !important;
-        border: 1px solid rgba(240, 246, 252, 0.1) !important;
+        background: var(--sign-in-green) !important;
+        border: 1px solid var(--sign-in-border) !important;
         color: #ffffff !important;
-        box-shadow: 0 12px 36px rgba(35, 134, 54, 0.24) !important;
-    }
-    :root[data-theme-guard="on"] .auth-block button:hover:not(:disabled) {
-        background: #2ea043 !important;
+        box-shadow: var(--sign-in-shadow) !important;
     }
     :root[data-theme-guard="on"] .auth-status[data-state="success"] {
         color: #4ade80 !important;
