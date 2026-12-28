@@ -151,7 +151,7 @@ alt="Mihaela Koseva (Михаела Косева) • Sofia University (Софи
 
 <p align="center">
   <a href="https://github.com/Dreamerol/DREAMEROL-GIT-SYNC"><b>DREAMEROL GIT SYNC</b></a><br>
-  No setup hassle. No tokens. Just Git.
+  No setup hassle. No tokens. Just Git
 </p>
 
 
